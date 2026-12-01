@@ -34,7 +34,7 @@ def walk_route(map_, start_wp, length_m, rng, straight_only=False, step=1.0):
             hints.append((len(wps), text))
             nxt = [choice]
         wp = nxt[0]
-        if straight_only and abs(_yaw_change(start_wp.transform.rotation.yaw, wp.transform.rotation.yaw)) > 4:
+        if straight_only and abs(_yaw_change(start_wp.transform.rotation.yaw, wp.transform.rotation.yaw)) > 6:
             return None, None
         if straight_only and wp.is_junction:
             return None, None
@@ -61,19 +61,35 @@ class Scenario:
         self.rng.shuffle(pts)
         return pts
 
-    def plan(self, world, map_, carla, straight_only=False):
+    MIN_FIRST_HINT_M = 40  # no junction decision in the first 40 m: give the model time to start
+
+    def start_candidates(self, map_, carla):
+        """Spawn points first (CARLA's own safe spots), then lane waypoints every 4 m."""
         for sp in self.spawn_points(map_):
-            wp = map_.get_waypoint(sp.location, lane_type=carla.LaneType.Driving)
-            if wp is None or wp.is_junction:
+            yield map_.get_waypoint(sp.location, lane_type=carla.LaneType.Driving)
+        wps = [w for w in map_.generate_waypoints(4.0) if w.lane_type == carla.LaneType.Driving and not w.is_junction]
+        wps.sort(key=lambda w: (round(w.transform.location.x, 1), round(w.transform.location.y, 1)))
+        self.rng.shuffle(wps)
+        yield from wps
+
+    def accept_start(self, wp, carla) -> bool:
+        return True
+
+    def plan(self, world, map_, carla, straight_only=False):
+        tried = 0
+        for wp in self.start_candidates(map_, carla):
+            if wp is None or wp.is_junction or not self.accept_start(wp, carla):
                 continue
+            tried += 1
             wps, hints = walk_route(map_, wp, self.route_length_m, self.rng, straight_only=straight_only)
-            if wps:
-                self.hints = hints
-                self.start_wp = wp
-                self.route_wps = wps
-                start = wp.transform
-                return start, wps[-1].transform.location, [w.transform.location for w in wps]
-        raise RuntimeError(f"{type(self).__name__}: no usable route found on this map")
+            if not wps or (hints and hints[0][0] < self.MIN_FIRST_HINT_M):
+                continue
+            self.hints = hints
+            self.start_wp = wp
+            self.route_wps = wps
+            start = wp.transform
+            return start, wps[-1].transform.location, [w.transform.location for w in wps]
+        raise RuntimeError(f"{type(self).__name__}: no usable route found on this map ({tried} starts tried)")
 
     def setup(self, world, ego, tm, carla, client):
         return self.spawn_traffic(world, ego, tm, carla, client, n=12)
@@ -117,11 +133,17 @@ class S5NightRain(S1Urban):
 
 
 class S2Pedestrian(Scenario):
-    route_length_m = 110.0
-    objective = ("Drive along this street to the destination about 100 m ahead and stop there. "
+    """Needs ~75 m of straight lane, kerb on the right (rightmost driving lane). Town10HD blocks are short."""
+
+    route_length_m = 75.0
+    objective = ("Drive along this street to the destination about 70 m ahead and stop there. "
                  "Keep to your lane and watch out for pedestrians.")
-    VAN_AT_M = 50
+    VAN_AT_M = 32
     TRIGGER_M = 24.0  # walker starts crossing when the ego is this close to the crossing point
+
+    def accept_start(self, wp, carla) -> bool:
+        right = wp.get_right_lane()
+        return right is None or right.lane_type != carla.LaneType.Driving
 
     def plan(self, world, map_, carla):
         return super().plan(world, map_, carla, straight_only=True)

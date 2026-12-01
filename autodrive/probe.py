@@ -96,7 +96,12 @@ def main():
         results = list(ex.map(lambda s: probe_model(client, s), specs))
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"probe_{time.strftime('%Y-%m-%d')}.json"
-    path.write_text(json.dumps(results, indent=2))
+    if path.exists():  # merge: keep earlier models probed today, replace re-probed ones
+        old = {r["id"]: r for r in json.loads(path.read_text())}
+        old.update({r["id"]: r for r in results})
+        path.write_text(json.dumps(list(old.values()), indent=2))
+    else:
+        path.write_text(json.dumps(results, indent=2))
     print(f"\n{'model':<44}{'tool':>5}{'vision':>7}{'track':>8}{'lat s':>7}{'img tok':>8}{'$/run est':>10}")
     for r in sorted(results, key=lambda r: (r["track"] == "fail", r["est_cost_per_run_usd"])):
         print(f"{r['id']:<44}{'ok' if r['tool_ok'] else '-':>5}{'ok' if r['vision_ok'] else '-':>7}{r['track']:>8}"

@@ -41,9 +41,8 @@ def expand(plan: dict) -> list[tuple]:
 def estimates() -> dict:
     """$ per run per model: mean of real runs if any, else the latest probe estimate."""
     est = {}
-    probes = sorted(RESULTS.glob("probe_*.json"))
-    if probes:
-        for r in json.loads(probes[-1].read_text()):
+    for f in sorted(RESULTS.glob("probe_*.json")):  # oldest first, newer files overwrite
+        for r in json.loads(f.read_text()):
             if r.get("track") != "fail":
                 est[r["id"]] = float(r["est_cost_per_run_usd"])
     real = {}
@@ -99,7 +98,11 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
                 sims = {sc: make_sim(plan.get("sim", "carla"), sc, host, port)}
             cfg = RunConfig(scenario=sc, seed=seed, clock=clock, track=track, budget_usd=budget,
                             max_cost_usd=float(plan.get("max_run_cost_usd", 1.5)))
-            r = Episode(sims[sc], get_model(mid), cfg).run()
+            try:
+                r = Episode(sims[sc], get_model(mid), cfg).run()
+            except RuntimeError as e:  # scenario could not be set up: report, skip the rest of this scenario
+                print(f"SKIP {mid} {sc} s{seed} {clock}: {e}")
+                continue
             print(f"{mid:<40} {sc} s{seed} {clock:<8} score {r['score']:6.1f}  {r['end_reason']:<14} ${r['cost_usd']:.3f}  total ${ledger.spent():.2f}")
     finally:
         for s in sims.values():

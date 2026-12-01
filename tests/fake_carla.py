@@ -66,6 +66,10 @@ class Waypoint:
         self.transform = Transform(Location(x, y, 0), Rotation(yaw=0))
         self.lane_width = 3.5
         self.is_junction = False
+        self.lane_type = 1
+
+    def get_right_lane(self):
+        return None
 
     def next(self, d):
         x, y = self.transform.location.x + d, self.transform.location.y
@@ -79,6 +83,9 @@ class Map:
 
     def get_spawn_points(self):
         return [Transform(Location(10.0 + 7 * i, 20.0 * (i % 4), 0)) for i in range(20)]
+
+    def generate_waypoints(self, d):
+        return [Waypoint(x, y) for y in (0.0, 20.0, 40.0) for x in range(0, 600, int(d))]
 
     def get_waypoint(self, loc, project_to_road=True, lane_type=None):
         return Waypoint(loc.x, round(loc.y / 20.0) * 20.0)
