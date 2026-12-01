@@ -82,7 +82,10 @@ class Scenario:
         yield from wps
 
     def accept_start(self, wp, carla) -> bool:
-        return True
+        """Start on a straight piece (first 30 m within 10 degrees): the pilot's S1 seed 0 started on a
+        bend with traffic passing on the inside, and every model clipped it within seconds."""
+        nxt = wp.next(30.0)
+        return bool(nxt) and abs(_yaw_change(wp.transform.rotation.yaw, nxt[0].transform.rotation.yaw)) < 10
 
     def plans(self, world, map_, carla, straight_only=False):
         """Route candidates in a fixed order for this seed: (start transform, goal location, route)."""
@@ -102,7 +105,7 @@ class Scenario:
         lib = world.get_blueprint_library()
         cars = [b for b in lib.filter("vehicle.*") if int(b.get_attribute("number_of_wheels")) == 4] if lib.filter("vehicle.*") else []
         ego_loc = ego.get_location()
-        pts = [p for p in self.spawn_points(world.get_map()) if p.location.distance(ego_loc) > 25.0]
+        pts = [p for p in self.spawn_points(world.get_map()) if p.location.distance(ego_loc) > 45.0]  # no traffic right next to the start
         batch = []
         for p in pts[:n]:
             bp = self.rng.choice(cars)
