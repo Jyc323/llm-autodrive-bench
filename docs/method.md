@@ -19,7 +19,7 @@ Context policy: the last 2 camera images are kept; older ones are replaced by a 
 If a model ends its turn without a tool call, the runner sends "Continue." (at most 3 times), like an operator would.
 
 ## Clocks
-- **turn**: the world waits while the model thinks; every model turn costs a fixed 0.5 s of simulator time.
+- **turn**: the world waits while the model thinks; every model turn costs a fixed 1.0 s of simulator time (a human-like reaction time).
 - **realtime**: every model turn costs its measured latency in simulator time while the last command keeps running.
 Both are deterministic given the seed and the recorded latencies.
 

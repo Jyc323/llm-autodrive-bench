@@ -2,7 +2,7 @@
 
 Clocks
 - turn:     the world waits while the model thinks; each model turn costs a fixed `think_s`
-            (default 0.5 s) of simulator time. Measures driving judgement.
+            (default 1.0 s, a human-like reaction time) of simulator time. Measures driving judgement.
 - realtime: each model turn costs its measured wall-clock latency in simulator time, while the
             previous command keeps running ("motion continues while you think", as on the car).
             Measures judgement and speed together. Deterministic given the latencies, which are
@@ -29,8 +29,8 @@ class RunConfig:
     seed: int = 0
     clock: str = "turn"  # turn | realtime
     track: str = ""  # vision | text; default from the model spec
-    think_s: float = 0.5
-    max_turns: int = 120
+    think_s: float = 1.0
+    max_turns: int = 150
     max_sim_s: float = 240.0
     max_cost_usd: float = 1.5  # per run
     budget_usd: float = 80.0  # whole project, from the ledger

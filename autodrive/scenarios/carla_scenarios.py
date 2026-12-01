@@ -45,7 +45,7 @@ def walk_route(map_, start_wp, length_m, rng, straight_only=False, step=1.0):
 
 class Scenario:
     map_candidates = MAPS
-    route_length_m = 350.0
+    route_length_m = 200.0  # pilot: 350 m needed ~0.6 model turns per metre, too many for the budget
     objective = ("Follow the route given in route_hint and stop at the destination. Obey traffic lights, "
                  "keep to your lane, keep a safe distance and stay at or below the speed limit (about 8 m/s in town).")
 
