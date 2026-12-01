@@ -1,0 +1,7 @@
+LLM AutoDrive Bench
+Copyright 2026 the LLM AutoDrive Bench authors. Licensed under the Apache License 2.0.
+
+The three driving tools (observe, set_motion, stop_now), their argument names, meanings and much of
+their wording follow DrivingBench (https://github.com/aditya-ramabadran/drivingbench_harness_v1),
+MIT License, Copyright (c) 2026 Aditya Ramabadran, Tobias Gessler, Simon Mahns.
+This project is not affiliated with DrivingBench, CARLA, GMI Cloud or any model provider.

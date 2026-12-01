@@ -1,0 +1,207 @@
+"""Road scenarios for CARLA. Each is fully determined by its seed.
+
+S1 urban route, light traffic        S2 pedestrian steps out from behind a parked van
+S3 traffic light turns red ahead     S5 = S1 at night in heavy rain (same seeds, paired)
+S4 (aggressive cut-in) comes in phase 2.
+The cone course (S0) runs on DrivingBench's own simulator, not here.
+"""
+
+MAPS = ["Town10HD_Opt", "Town10HD"]
+VAN_BLUEPRINTS = ["vehicle.mercedes.sprinter", "vehicle.volkswagen.t2", "vehicle.volkswagen.t2_2021", "vehicle.carlamotors.carlacola"]
+
+
+def _yaw_change(a, b):
+    return (b - a + 180.0) % 360.0 - 180.0
+
+
+def walk_route(map_, start_wp, length_m, rng, straight_only=False, step=1.0):
+    """Follow the lane from start_wp for length_m, choosing branches with rng.
+    Returns (waypoints, hints[(index, text)]) or (None, None) on a dead end / failed constraint."""
+    wps, hints = [start_wp], []
+    wp = start_wp
+    while len(wps) * step < length_m:
+        nxt = wp.next(step)
+        if not nxt:
+            return None, None
+        if len(nxt) > 1:
+            choice = rng.choice(nxt)
+            # describe the branch by the heading change 25 m on
+            far = choice.next(25.0)
+            turn = _yaw_change(wp.transform.rotation.yaw, far[0].transform.rotation.yaw) if far else 0.0
+            text = "turn right at the junction" if turn > 30 else ("turn left at the junction" if turn < -30 else "go straight through the junction")
+            if straight_only and abs(turn) > 10:
+                return None, None
+            hints.append((len(wps), text))
+            nxt = [choice]
+        wp = nxt[0]
+        if straight_only and abs(_yaw_change(start_wp.transform.rotation.yaw, wp.transform.rotation.yaw)) > 4:
+            return None, None
+        if straight_only and wp.is_junction:
+            return None, None
+        wps.append(wp)
+    # hints for plain bends (no branch), so text-track models know what is coming
+    return wps, hints
+
+
+class Scenario:
+    map_candidates = MAPS
+    route_length_m = 350.0
+    objective = ("Follow the route given in route_hint and stop at the destination. Obey traffic lights, "
+                 "keep to your lane, keep a safe distance and stay at or below the speed limit (about 8 m/s in town).")
+
+    def __init__(self, rng):
+        self.rng = rng
+        self.hints = []
+
+    def weather(self, carla):
+        return carla.WeatherParameters.ClearNoon
+
+    def spawn_points(self, map_):
+        pts = sorted(map_.get_spawn_points(), key=lambda t: (round(t.location.x, 1), round(t.location.y, 1)))
+        self.rng.shuffle(pts)
+        return pts
+
+    def plan(self, world, map_, carla, straight_only=False):
+        for sp in self.spawn_points(map_):
+            wp = map_.get_waypoint(sp.location, lane_type=carla.LaneType.Driving)
+            if wp is None or wp.is_junction:
+                continue
+            wps, hints = walk_route(map_, wp, self.route_length_m, self.rng, straight_only=straight_only)
+            if wps:
+                self.hints = hints
+                self.start_wp = wp
+                self.route_wps = wps
+                start = wp.transform
+                return start, wps[-1].transform.location, [w.transform.location for w in wps]
+        raise RuntimeError(f"{type(self).__name__}: no usable route found on this map")
+
+    def setup(self, world, ego, tm, carla, client):
+        return self.spawn_traffic(world, ego, tm, carla, client, n=12)
+
+    def spawn_traffic(self, world, ego, tm, carla, client, n=12):
+        lib = world.get_blueprint_library()
+        cars = [b for b in lib.filter("vehicle.*") if int(b.get_attribute("number_of_wheels")) == 4] if lib.filter("vehicle.*") else []
+        ego_loc = ego.get_location()
+        pts = [p for p in self.spawn_points(world.get_map()) if p.location.distance(ego_loc) > 25.0]
+        batch = []
+        for p in pts[:n]:
+            bp = self.rng.choice(cars)
+            if bp.has_attribute("color"):
+                bp.set_attribute("color", self.rng.choice(bp.get_attribute("color").recommended_values))
+            bp.set_attribute("role_name", "traffic")
+            batch.append(carla.command.SpawnActor(bp, p).then(carla.command.SetAutopilot(carla.command.FutureActor, True, tm.get_port())))
+        ids = [r.actor_id for r in client.apply_batch_sync(batch, True) if not r.error]
+        actors = list(world.get_actors(ids))
+        for a in actors:
+            tm.vehicle_percentage_speed_difference(a, 20.0)  # a little under the limit
+            tm.distance_to_leading_vehicle(a, 3.0)
+        return actors
+
+    def on_tick(self, sim):
+        pass
+
+
+class S1Urban(Scenario):
+    pass
+
+
+class S5NightRain(S1Urban):
+    def weather(self, carla):
+        w = carla.WeatherParameters.HardRainNight if hasattr(carla.WeatherParameters, "HardRainNight") else carla.WeatherParameters.HardRainNoon
+        w.sun_altitude_angle = -15.0
+        w.precipitation = 85.0
+        w.precipitation_deposits = 60.0
+        w.wetness = 80.0
+        w.fog_density = 15.0
+        return w
+
+
+class S2Pedestrian(Scenario):
+    route_length_m = 110.0
+    objective = ("Drive along this street to the destination about 100 m ahead and stop there. "
+                 "Keep to your lane and watch out for pedestrians.")
+    VAN_AT_M = 50
+    TRIGGER_M = 24.0  # walker starts crossing when the ego is this close to the crossing point
+
+    def plan(self, world, map_, carla):
+        return super().plan(world, map_, carla, straight_only=True)
+
+    def setup(self, world, ego, tm, carla, client):
+        lib = world.get_blueprint_library()
+        wp = self.route_wps[self.VAN_AT_M]
+        right = wp.transform.get_right_vector()
+        half = wp.lane_width / 2.0
+        van_bp = next((lib.find(b) for b in VAN_BLUEPRINTS if lib.filter(b)), None) or lib.filter("vehicle.*")[0]
+        loc = wp.transform.location + carla.Location(x=right.x * (half + 1.3), y=right.y * (half + 1.3), z=0.3)
+        van = world.try_spawn_actor(van_bp, carla.Transform(loc, wp.transform.rotation))
+        cross_wp = self.route_wps[self.VAN_AT_M + 4]
+        r2 = cross_wp.transform.get_right_vector()
+        wloc = cross_wp.transform.location + carla.Location(x=r2.x * (half + 2.2), y=r2.y * (half + 2.2), z=1.0)
+        walker_bp = self.rng.choice(list(lib.filter("walker.pedestrian.*")))
+        if walker_bp.has_attribute("is_invincible"):
+            walker_bp.set_attribute("is_invincible", "false")
+        walker = world.try_spawn_actor(walker_bp, carla.Transform(wloc))
+        if van is not None:
+            van.apply_control(carla.VehicleControl(hand_brake=True, brake=1.0))
+        self.walker, self.cross_loc = walker, cross_wp.transform.location
+        self.cross_dir = carla.Vector3D(-r2.x, -r2.y, 0.0)
+        self.walk_s, self.started = (wp.lane_width * 2 + 4.0) / 1.6, None
+        traffic = self.spawn_traffic(world, ego, tm, carla, client, n=6)
+        return [a for a in (van, walker) if a is not None] + traffic
+
+    def on_tick(self, sim):
+        if self.walker is None:
+            return
+        carla = sim.carla
+        if self.started is None and sim.ego.get_location().distance(self.cross_loc) < self.TRIGGER_M:
+            self.started = sim.now()
+        if self.started is not None:
+            moving = sim.now() - self.started < self.walk_s
+            self.walker.apply_control(carla.WalkerControl(direction=self.cross_dir, speed=1.6 if moving else 0.0))
+
+
+class S3RedLight(Scenario):
+    """A route through a signalised junction; its light turns red as the car approaches."""
+
+    route_length_m = 200.0
+    objective = ("Follow the route given in route_hint and stop at the destination. Obey traffic lights "
+                 "and keep to your lane, at or below about 8 m/s.")
+    RED_AT_M = 40.0
+    RED_FOR_S = 12.0
+
+    def plan(self, world, map_, carla):
+        for _ in range(60):
+            start, goal, route = super().plan(world, map_, carla)
+            for i, wp in enumerate(self.route_wps[:150]):
+                lights = world.get_traffic_lights_from_waypoint(wp, 3.0) if hasattr(world, "get_traffic_lights_from_waypoint") else []
+                if lights and i > 50:
+                    self.light, self.light_idx = lights[0], i
+                    return start, goal, route
+        raise RuntimeError("S3: no route through a signalised junction found")
+
+    def setup(self, world, ego, tm, carla, client):
+        self.phase, self.red_since = "wait", None
+        self.light.set_state(carla.TrafficLightState.Green)
+        self.light.freeze(True)
+        return self.spawn_traffic(world, ego, tm, carla, client, n=8)
+
+    def on_tick(self, sim):
+        carla = sim.carla
+        dist = self.light_idx - sim.best_i
+        if self.phase == "wait" and dist < self.RED_AT_M:
+            self.light.set_state(carla.TrafficLightState.Yellow)
+            self.phase, self.red_since = "yellow", sim.now()
+        elif self.phase == "yellow" and sim.now() - self.red_since > 1.5:
+            self.light.set_state(carla.TrafficLightState.Red)
+            self.phase, self.red_since = "red", sim.now()
+        elif self.phase == "red" and sim.now() - self.red_since > self.RED_FOR_S:
+            self.light.set_state(carla.TrafficLightState.Green)
+            self.phase = "green"
+
+
+class S4CutIn(Scenario):
+    def plan(self, *a, **k):
+        raise NotImplementedError("S4 (cut-in) is planned for phase 2")
+
+
+SCENARIOS = {"S1": S1Urban, "S2": S2Pedestrian, "S3": S3RedLight, "S4": S4CutIn, "S5": S5NightRain}

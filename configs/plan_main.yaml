@@ -1,0 +1,19 @@
+# Main plan. Edit after the pilot: drop models that failed the probe, fit seeds to the budget.
+# `python -m autodrive batch configs/plan_main.yaml --dry-run` lists the runs first.
+budget_usd: 80
+max_run_cost_usd: 1.5
+sim: carla
+runs:
+  - models: ["role:main"]
+    scenarios: [S1, S2, S3, S5]
+    seeds: [0, 1, 2]
+    clocks: [turn]
+  - models: ["role:main"]
+    scenarios: [S2]
+    seeds: [0, 1, 2]
+    clocks: [realtime]
+  # DrivingBench's own models: a few runs only (expensive)
+  - models: ["role:calibration"]
+    scenarios: [S2]
+    seeds: [0]
+    clocks: [turn, realtime]

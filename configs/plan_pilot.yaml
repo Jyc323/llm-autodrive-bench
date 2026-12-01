@@ -1,0 +1,9 @@
+# Pilot (target <= $5): checks the pipeline and measures real $/run before the main plan.
+budget_usd: 80
+max_run_cost_usd: 0.6
+sim: carla
+runs:
+  - models: [Qwen/Qwen3.8-Flash, openai/gpt-6-luna, zai-org/GLM-5.3-Flash]
+    scenarios: [S1, S2]
+    seeds: [0]
+    clocks: [turn, realtime]

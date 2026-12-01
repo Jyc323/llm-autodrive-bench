@@ -1,0 +1,250 @@
+"""One episode: a model drives a scenario through the three tools, under one of two clocks.
+
+Clocks
+- turn:     the world waits while the model thinks; each model turn costs a fixed `think_s`
+            (default 0.5 s) of simulator time. Measures driving judgement.
+- realtime: each model turn costs its measured wall-clock latency in simulator time, while the
+            previous command keeps running ("motion continues while you think", as on the car).
+            Measures judgement and speed together. Deterministic given the latencies, which are
+            recorded in the trace.
+"""
+
+import base64
+import json
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from . import ledger
+from .config import RESULTS, ModelSpec
+from .contract import instructions, tool_schemas, validate_motion
+from .gmi import ChatResult, GMIClient
+from .metrics import autodrive_score
+
+
+@dataclass
+class RunConfig:
+    scenario: str = "S1"
+    seed: int = 0
+    clock: str = "turn"  # turn | realtime
+    track: str = ""  # vision | text; default from the model spec
+    think_s: float = 0.5
+    max_turns: int = 120
+    max_sim_s: float = 240.0
+    max_cost_usd: float = 1.5  # per run
+    budget_usd: float = 80.0  # whole project, from the ledger
+    keep_images: int = 2
+    max_nudges: int = 3
+    video: bool = True
+    video_every: int = 2  # ticks per video frame (0.05 s ticks -> 10 fps)
+
+
+def _image_message(jpg: bytes, call_id: str) -> dict:
+    b64 = base64.b64encode(jpg).decode()
+    return {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": f"Camera image returned by observe ({call_id})."},
+            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+        ],
+    }
+
+
+def _trim_images(messages: list, keep: int) -> list:
+    """Keep only the last `keep` camera images; older ones become a short placeholder."""
+    idx = [i for i, m in enumerate(messages) if m["role"] == "user" and isinstance(m.get("content"), list)]
+    drop = set(idx[:-keep]) if keep > 0 else set(idx)
+    out = []
+    for i, m in enumerate(messages):
+        if i in drop:
+            out.append({"role": "user", "content": "[earlier camera image removed to save context]"})
+        else:
+            out.append(m)
+    return out
+
+
+def _clean_assistant(msg: dict) -> dict:
+    out = {"role": "assistant", "content": msg.get("content") or ""}
+    if msg.get("tool_calls"):
+        out["tool_calls"] = [
+            {"id": tc["id"], "type": "function", "function": {"name": tc["function"]["name"], "arguments": tc["function"].get("arguments") or "{}"}}
+            for tc in msg["tool_calls"]
+        ]
+    return out
+
+
+class Episode:
+    def __init__(self, sim, spec: ModelSpec, cfg: RunConfig, client: GMIClient | None = None, out_dir: Path | None = None):
+        self.sim, self.spec, self.cfg = sim, spec, cfg
+        self.track = cfg.track or spec.track
+        self.client = client or GMIClient()
+        self.run_id = f"{time.strftime('%Y%m%d-%H%M%S')}_{spec.id.split('/')[-1]}_{cfg.scenario}_s{cfg.seed}_{cfg.clock}_{uuid.uuid4().hex[:4]}"
+        self.dir = out_dir or (RESULTS / "runs" / self.run_id)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.trace = (self.dir / "trace.jsonl").open("w")
+        self.cost = 0.0
+        self.calls = self.pt = self.ct = 0
+        self.video = None
+
+    def log(self, kind: str, **data):
+        self.trace.write(json.dumps({"kind": kind, "sim_t": round(self.sim.now(), 3), "wall": time.time(), **data}) + "\n")
+        self.trace.flush()
+
+    # --- tools ---
+    def run_tool(self, name: str, args: dict, call_id: str):
+        """Returns (tool result dict, optional image message)."""
+        if name == "observe":
+            summary, jpg = self.sim.observe(self.track)
+            img_msg = None
+            if jpg:
+                (self.dir / "frames").mkdir(exist_ok=True)
+                (self.dir / "frames" / f"{self.calls:04d}_{call_id[-6:]}.jpg").write_bytes(jpg)
+                img_msg = _image_message(jpg, call_id)
+            return summary, img_msg
+        if name == "set_motion":
+            motion, err = validate_motion(args, self.sim.limits)
+            if err:
+                return {"status": "rejected", "error": err}, None
+            if self.video:
+                self.video.note(reason=motion.reason)
+            return self.sim.set_motion(motion), None
+        if name == "stop_now":
+            reason = str(args.get("reason", ""))
+            if self.video:
+                self.video.note(reason=reason or "stop_now")
+            return self.sim.stop(reason), None
+        return {"status": "rejected", "error": f"unknown tool {name}"}, None
+
+    # --- main loop ---
+    def run(self) -> dict:
+        cfg = self.cfg
+        self.sim.reset(cfg.seed)
+        if cfg.video:
+            self._start_video()
+        tools = tool_schemas(self.sim.limits)
+        messages = [
+            {"role": "system", "content": instructions(self.sim.limits, self.track)},
+            {"role": "user", "content": f"Objective: {self.sim.objective} Begin by observing."},
+        ]
+        self.log("start", model=self.spec.id, scenario=cfg.scenario, seed=cfg.seed, clock=cfg.clock, track=self.track,
+                 system=messages[0]["content"], objective=messages[1]["content"])
+        end, nudges, errors = "", 0, 0
+        for turn in range(cfg.max_turns):
+            if self.sim.done():
+                end = self.sim.outcome().end_reason
+                break
+            if self.sim.now() >= cfg.max_sim_s:
+                end = "time_limit"
+                break
+            if self.cost >= cfg.max_cost_usd:
+                end = "run_cost_cap"
+                break
+            try:
+                ledger.check(cfg.budget_usd)
+            except ledger.BudgetExceeded as e:
+                end = "budget_cap"
+                self.log("budget", error=str(e))
+                break
+            res: ChatResult = self.client.chat(self.spec, _trim_images(messages, cfg.keep_images), tools)
+            self.calls += 1
+            self.pt += res.prompt_tokens
+            self.ct += res.completion_tokens
+            self.cost += res.cost_usd
+            # the world keeps moving while the model thinks
+            world_s = res.latency_s if cfg.clock == "realtime" else cfg.think_s
+            self.sim.advance(world_s)
+            if self.video:
+                self.video.note(latency=res.latency_s)
+            self.log("model", turn=turn, latency_s=round(res.latency_s, 3), world_s=round(world_s, 3),
+                     prompt_tokens=res.prompt_tokens, completion_tokens=res.completion_tokens,
+                     reasoning_tokens=res.reasoning_tokens, cost_usd=round(res.cost_usd, 6),
+                     finish_reason=res.finish_reason, error=res.error, message=res.message)
+            if res.error:
+                errors += 1
+                if errors >= 3:
+                    end = "api_error"
+                    break
+                time.sleep(2)
+                continue
+            errors = 0
+            msg = res.message
+            messages.append(_clean_assistant(msg))
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                if self.sim.done():
+                    end = self.sim.outcome().end_reason
+                    break
+                nudges += 1
+                if nudges > cfg.max_nudges:
+                    end = "model_stopped"
+                    break
+                messages.append({"role": "user", "content": "Continue."})
+                continue
+            images = []
+            for tc in calls:
+                name = tc["function"]["name"]
+                try:
+                    args = json.loads(tc["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args, result, img = {}, {"status": "rejected", "error": "arguments are not valid JSON"}, None
+                else:
+                    result, img = self.run_tool(name, args, tc["id"])
+                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(result)})
+                if img:
+                    images.append(img)
+                self.log("tool", name=name, args=args, result=result)
+            messages.extend(images)
+        else:
+            end = "turn_limit"
+        # let the last command play out so the outcome reflects where the car ends up
+        if not self.sim.done():
+            self.sim.advance(min(self.sim.cmd.remaining(self.sim.now()) + 3.0, 30.0))
+        out = self.sim.outcome()
+        if self.sim.done():
+            end = out.end_reason or end
+        out.end_reason = end
+        result = {
+            "run_id": self.run_id,
+            "model": self.spec.id,
+            "label": self.spec.label,
+            "open": self.spec.open,
+            "scenario": cfg.scenario,
+            "seed": cfg.seed,
+            "clock": cfg.clock,
+            "track": self.track,
+            **out.to_dict(),
+            "score": autodrive_score(out.to_dict()),
+            "turns": self.calls,
+            "prompt_tokens": self.pt,
+            "completion_tokens": self.ct,
+            "cost_usd": round(self.cost, 5),
+        }
+        self.log("end", result=result)
+        (self.dir / "outcome.json").write_text(json.dumps(result, indent=2))
+        ledger.record({"run_id": self.run_id, "model": self.spec.id, "scenario": cfg.scenario, "seed": cfg.seed,
+                       "clock": cfg.clock, "calls": self.calls, "prompt_tokens": self.pt,
+                       "completion_tokens": self.ct, "cost_usd": round(self.cost, 6)})
+        self.trace.close()
+        if self.video:
+            self.video.close()
+        return result
+
+    def _start_video(self):
+        from .render.video import RunVideo
+
+        self.video = RunVideo(self.dir / "run.mp4", self.spec.label, fps=max(1, round(1 / (self.sim.dt * self.cfg.video_every))))
+        counter = {"n": 0}
+        seen = {"c": 0}
+
+        def on_tick(sim):
+            counter["n"] += 1
+            if len(sim.outcome().collisions) > seen["c"]:
+                seen["c"] = len(sim.outcome().collisions)
+                self.video.flash()
+            if counter["n"] % self.cfg.video_every == 0:
+                frame = sim.render()
+                if frame is not None:
+                    self.video.add(frame, sim.speed(), sim.steering_fraction(), sim.now())
+
+        self.sim.frames_cb = on_tick
