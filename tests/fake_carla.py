@@ -55,7 +55,7 @@ class _Weather:
 
 
 WeatherParameters = types.SimpleNamespace(ClearNoon=_Weather(), HardRainNoon=_Weather(), HardRainNight=_Weather())
-LaneType = types.SimpleNamespace(Driving=1)
+LaneType = types.SimpleNamespace(Driving=1, Sidewalk=2, Parking=3, Shoulder=4)
 TrafficLightState = types.SimpleNamespace(Red="Red", Yellow="Yellow", Green="Green")
 
 
@@ -69,6 +69,14 @@ class Waypoint:
         self.lane_type = 1
 
     def get_right_lane(self):
+        if self.lane_type == 1:
+            w = Waypoint(self.transform.location.x, self.transform.location.y + 3.0)
+            w.lane_type = 3
+            return w
+        if self.lane_type == 3:
+            w = Waypoint(self.transform.location.x, self.transform.location.y + 3.0)
+            w.lane_type = 2
+            return w
         return None
 
     def next(self, d):
@@ -88,7 +96,7 @@ class Map:
         return [Waypoint(x, y) for y in (0.0, 20.0, 40.0) for x in range(0, 600, int(d))]
 
     def get_waypoint(self, loc, project_to_road=True, lane_type=None):
-        return Waypoint(loc.x, round(loc.y / 20.0) * 20.0)
+        return Waypoint(loc.x, round(loc.y / 20.0) * 20.0)  # always the driving lane
 
 
 class Image:

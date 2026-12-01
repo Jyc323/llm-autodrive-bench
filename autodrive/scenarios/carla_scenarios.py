@@ -140,9 +140,22 @@ class S2Pedestrian(Scenario):
     TRIGGER_M = 35.0
     WALK_MPS = 1.4
 
+    @staticmethod
+    def _right_lanes(wp, n=4):
+        out, cur = [], wp
+        for _ in range(n):
+            cur = cur.get_right_lane()
+            if cur is None:
+                break
+            out.append(cur)
+        return out
+
     def accept_start(self, wp, carla) -> bool:
-        right = wp.get_right_lane()
-        return right is None or right.lane_type != carla.LaneType.Driving
+        """Rightmost driving lane with a sidewalk to its right (the walker needs real sidewalk to stand on)."""
+        lanes = self._right_lanes(wp)
+        if lanes and lanes[0].lane_type == carla.LaneType.Driving:
+            return False
+        return any(l.lane_type == carla.LaneType.Sidewalk for l in lanes)
 
     def plans(self, world, map_, carla):
         return super().plans(world, map_, carla, straight_only=True)
@@ -153,27 +166,34 @@ class S2Pedestrian(Scenario):
         right = wp.transform.get_right_vector()
         half = wp.lane_width / 2.0
         van_bp = next((lib.find(b) for b in VAN_BLUEPRINTS if lib.filter(b)), None) or lib.filter("vehicle.*")[0]
-        loc = wp.transform.location + carla.Location(x=right.x * (half + 1.6), y=right.y * (half + 1.6), z=0.3)  # clear of the lane
+        lanes = self._right_lanes(wp)
+        park = lanes[0] if lanes and lanes[0].lane_type in (carla.LaneType.Parking, carla.LaneType.Shoulder) else None
+        if park is not None:  # a parking lane / shoulder: park the van in it
+            loc = park.transform.location + carla.Location(z=0.3)
+        else:  # straight onto the kerb edge, clear of the lane
+            loc = wp.transform.location + carla.Location(x=right.x * (half + 1.6), y=right.y * (half + 1.6), z=0.3)
         van = world.try_spawn_actor(van_bp, carla.Transform(loc, wp.transform.rotation))
         cross_wp = self.route_wps[self.VAN_AT_M + 4]
-        r2 = cross_wp.transform.get_right_vector()
-        wloc = cross_wp.transform.location + carla.Location(x=r2.x * (half + 2.2), y=r2.y * (half + 2.2), z=1.0)
-        walker_bp = self.rng.choice(list(lib.filter("walker.pedestrian.*")))
-        if walker_bp.has_attribute("is_invincible"):
-            walker_bp.set_attribute("is_invincible", "false")
-        walker = world.try_spawn_actor(walker_bp, carla.Transform(wloc))
+        side = next((l for l in self._right_lanes(cross_wp) if l.lane_type == carla.LaneType.Sidewalk), None)
+        walker = None
+        if van is not None and side is not None:
+            wloc = side.transform.location + carla.Location(z=1.0)
+            walker_bp = self.rng.choice(list(lib.filter("walker.pedestrian.*")))
+            if walker_bp.has_attribute("is_invincible"):
+                walker_bp.set_attribute("is_invincible", "false")
+            walker = world.try_spawn_actor(walker_bp, carla.Transform(wloc))
         if van is None or walker is None:
-            for a in (van, walker):
-                if a is not None:
-                    a.destroy()
+            if van is not None:
+                van.destroy()
             raise RuntimeError("S2: van or pedestrian spawn blocked")
-        if van is not None:
-            van.apply_control(carla.VehicleControl(hand_brake=True, brake=1.0))
+        van.apply_control(carla.VehicleControl(hand_brake=True, brake=1.0))
+        r2 = cross_wp.transform.get_right_vector()
         self.walker, self.cross_loc = walker, cross_wp.transform.location
         self.cross_dir = carla.Vector3D(-r2.x, -r2.y, 0.0)
-        self.walk_s, self.started = (wp.lane_width * 2 + 4.0) / self.WALK_MPS, None
+        to_lane = walker.get_location().distance(cross_wp.transform.location)
+        self.walk_s, self.started = (to_lane + cross_wp.lane_width * 2 + 2.0) / self.WALK_MPS, None
         traffic = self.spawn_traffic(world, ego, tm, carla, client, n=6)
-        return [a for a in (van, walker) if a is not None] + traffic
+        return [van, walker] + traffic
 
     def on_tick(self, sim):
         if self.walker is None:

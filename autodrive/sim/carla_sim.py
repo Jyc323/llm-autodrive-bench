@@ -102,7 +102,7 @@ class CarlaSim(Sim):
         # scenario's own actors all spawn (parked cars and props can block a spot)
         last_err = "no candidate"
         for attempt, (start, goal_loc, route) in enumerate(self.scn.plans(world, self.map, carla)):
-            if attempt >= 40:
+            if attempt >= 15:
                 break
             start.location.z += 0.3
             ego = world.try_spawn_actor(bp, start)
@@ -122,7 +122,7 @@ class CarlaSim(Sim):
         else:
             raise RuntimeError(f"{type(self.scn).__name__}: could not set up ({last_err})")
         if self.ego is None:
-            raise RuntimeError(f"{type(self.scn).__name__}: could not set up after 40 tries ({last_err})")
+            raise RuntimeError(f"{type(self.scn).__name__}: could not set up after 15 tries ({last_err})")
         self.route = route  # list of carla.Location along the lane, ~1 m apart
         self.route_np = np.array([[p.x, p.y] for p in route])
         self.route_hints = self.scn.hints  # list of (route index, text)
