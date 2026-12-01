@@ -69,6 +69,7 @@ class Sim:
     limits: Limits
     objective: str = ""
     dt: float = 0.05
+    control: str = "manual"  # manual: DrivingBench steering | assist: lane-keeping, the model picks maneuvers
 
     def reset(self, seed: int) -> None: ...
 

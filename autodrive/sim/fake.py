@@ -35,6 +35,8 @@ def make_route(seed: int) -> np.ndarray:
 
 class FakeSim(Sim):
     def __init__(self, scenario: str = "S1", limits: Limits = ROAD_LIMITS, dt: float = 0.05, pedestrian: bool | None = None):
+        self.control = "manual" if scenario.endswith("M") else "assist"
+        scenario = scenario.rstrip("M")
         self.limits, self.dt, self.scenario = limits, dt, scenario
         self.pedestrian_enabled = scenario == "S2" if pedestrian is None else pedestrian
         self.objective = (
@@ -85,6 +87,11 @@ class FakeSim(Sim):
     def tick(self):
         dt = self.dt
         v_t, s_t = self.cmd.targets(self.t)
+        if self.control == "assist":  # pure pursuit on the route, 8 m ahead
+            j = min(self.best_i + 8, len(self.route) - 1)
+            tx, ty = self.route[j]
+            alpha = (math.atan2(ty - self.y, tx - self.x) - self.h + math.pi) % (2 * math.pi) - math.pi
+            s_t = max(-1.0, min(1.0, math.atan2(2 * WHEELBASE * math.sin(alpha), 8.0) / MAX_WHEEL_RAD))
         ds = max(-STEER_RATE_PER_S * dt, min(STEER_RATE_PER_S * dt, s_t - self.steer))
         self.steer += ds
         accel = max(-4.0, min(2.0, (v_t - self.v) * 1.5))
@@ -191,6 +198,9 @@ class FakeSim(Sim):
 
     def observe(self, track):
         summary = self.base_summary()
+        if self.control == "assist":
+            summary.pop("steering_percent", None)
+            summary["maneuver"] = getattr(self.cmd.motion, "maneuver", "") if self.cmd.motion else "follow_lane"
         if track == "text":
             summary["scene"] = self.scene()
             return summary, None

@@ -15,6 +15,11 @@ runs:
     scenarios: [S2]
     seeds: [0, 1, 2]
     clocks: [realtime]
+  # hard mode: S1 with DrivingBench-style manual steering (no lane-keeping assist)
+  - models: ["role:main"]
+    scenarios: [S1M]
+    seeds: [0, 1]
+    clocks: [turn]
   # eyes vs no eyes: one vision model on the text track
   - models: [Qwen/Qwen3.8-Flash]
     track: text

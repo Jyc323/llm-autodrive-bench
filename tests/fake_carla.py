@@ -67,6 +67,10 @@ class Waypoint:
         self.lane_width = 3.5
         self.is_junction = False
         self.lane_type = 1
+        self.lane_id = -1
+
+    def get_left_lane(self):
+        return None
 
     def get_right_lane(self):
         if self.lane_type == 1:
@@ -145,6 +149,9 @@ class Actor:
 
     def get_speed_limit(self):
         return 30.0
+
+    def get_physics_control(self):
+        return types.SimpleNamespace(wheels=[types.SimpleNamespace(max_steer_angle=70.0)])
 
     def step(self, dt):
         c = self.ctrl

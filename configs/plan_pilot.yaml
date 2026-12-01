@@ -4,6 +4,6 @@ max_run_cost_usd: 0.6
 sim: carla
 runs:
   - models: [Qwen/Qwen3.8-Flash, openai/gpt-6-luna, zai-org/GLM-5.3-Flash]
-    scenarios: [S1, S2]
+    scenarios: [S1, S2, S1M]   # S1/S2 lane-keeping assist; S1M = S1 with manual steering (hard mode)
     seeds: [0]
     clocks: [turn, realtime]

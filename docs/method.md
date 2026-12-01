@@ -18,6 +18,17 @@ Differences from DrivingBench, on purpose:
 Context policy: the last 2 camera images are kept; older ones are replaced by a placeholder.
 If a model ends its turn without a tool call, the runner sends "Continue." (at most 3 times), like an operator would.
 
+## Control modes (decided 2026-12-01 after the pilot)
+- **assist** (all road scenarios S1, S2, S3, S5): the car keeps its lane by itself (pure-pursuit lane following).
+  The model decides: speed, stopping, lane changes and which way to go at the next junction:
+  `set_motion(maneuver, speed_mps, duration_s, reason)` with maneuver in follow_lane, turn_left, turn_right,
+  go_straight, change_lane_left, change_lane_right. Same observe / stop_now, same lifetime and expiry rules.
+  This tests driving decisions (pedestrians, lights, routes), the part DrivingBench does not cover.
+- **manual** (S1M, hard mode): DrivingBench's raw steering interface on the same S1 route.
+Why: in the pilot every model crashed within 30-40 m of S1 with manual steering. At one command per second,
+open-loop steering cannot hold a lane at town speed, and models misjudged scale (15-20% wheel for a "gentle
+bend" is a tight turn at 7 m/s). The leaderboard would only have ranked who crashed later.
+
 ## Clocks
 - **turn**: the world waits while the model thinks; every model turn costs a fixed 1.0 s of simulator time (a human-like reaction time).
 - **realtime**: every model turn costs its measured latency in simulator time while the last command keeps running.

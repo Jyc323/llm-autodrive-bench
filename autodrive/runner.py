@@ -105,7 +105,7 @@ class Episode:
                 img_msg = _image_message(jpg, call_id)
             return summary, img_msg
         if name == "set_motion":
-            motion, err = validate_motion(args, self.sim.limits)
+            motion, err = validate_motion(args, self.sim.limits, self.sim.control)
             if err:
                 return {"status": "rejected", "error": err}, None
             if self.video:
@@ -124,12 +124,13 @@ class Episode:
         self.sim.reset(cfg.seed)
         if cfg.video:
             self._start_video()
-        tools = tool_schemas(self.sim.limits)
+        tools = tool_schemas(self.sim.limits, self.sim.control)
         messages = [
-            {"role": "system", "content": instructions(self.sim.limits, self.track)},
+            {"role": "system", "content": instructions(self.sim.limits, self.track, self.sim.control)},
             {"role": "user", "content": f"Objective: {self.sim.objective} Begin by observing."},
         ]
         self.log("start", model=self.spec.id, scenario=cfg.scenario, seed=cfg.seed, clock=cfg.clock, track=self.track,
+                 control=self.sim.control,
                  system=messages[0]["content"], objective=messages[1]["content"])
         end, nudges, errors = "", 0, 0
         for turn in range(cfg.max_turns):
@@ -223,6 +224,7 @@ class Episode:
             "seed": cfg.seed,
             "clock": cfg.clock,
             "track": self.track,
+            "control": self.sim.control,
             **final,
             "score": autodrive_score(final),
             "turns": self.calls,

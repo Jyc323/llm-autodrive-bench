@@ -11,6 +11,8 @@ What is different from DrivingBench (which tests a few frontier models in a park
 - **Road scenarios a real car can't safely test:** a pedestrian steps out from behind a van, a light turns red, night and heavy rain.
 - **Smart vs fast:** every scenario runs under two clocks. *Turn* pauses the world while the model thinks; *realtime* lets the car keep going for as long as the model takes. The gap between the two is what latency costs.
 - **Cost per finished route** and latency per step for every model.
+- **Decisions, not just steering:** road scenarios use lane-keeping assist so models are judged on what to do
+  (stop for the pedestrian? go on yellow? which way at the junction?). A manual-steering hard mode (S1M) shows the gap.
 - **Eyes vs no eyes:** a text-only track (a structured description of the scene) for models without vision.
 
 ## Layout

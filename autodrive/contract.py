@@ -27,7 +27,12 @@ CONE_LIMITS = Limits()
 ROAD_LIMITS = Limits(speed_max=14.0, typical_speed=8.0)
 
 
-def instructions(limits: Limits, track: str) -> str:
+MANEUVERS = ["follow_lane", "turn_left", "turn_right", "go_straight", "change_lane_left", "change_lane_right"]
+
+
+def instructions(limits: Limits, track: str, control: str = "manual") -> str:
+    if control == "assist":
+        return assist_instructions(limits, track)
     see = (
         "Observe the road (camera images)"
         if track == "vision"
@@ -50,8 +55,37 @@ def instructions(limits: Limits, track: str) -> str:
     )
 
 
-def tool_schemas(limits: Limits) -> list[dict]:
+def assist_instructions(limits: Limits, track: str) -> str:
+    see = (
+        "Observe the road (camera images)"
+        if track == "vision"
+        else "Observe the road (a structured text description of the scene; there is no camera image)"
+    )
+    return (
+        f"You are driving a car with lane-keeping assist in a driving simulator through the {SERVER_NAME} tools. "
+        "The car steers itself: it stays centred in its lane and follows the road. You make the driving decisions. "
+        f"{see}, then use set_motion(maneuver, speed_mps, duration_s, reason). "
+        "maneuver: follow_lane (keep the current lane); turn_left, turn_right or go_straight (which way to take at "
+        "the NEXT junction; the car then follows the new road); change_lane_left or change_lane_right (move one lane "
+        "over, if there is a lane in your direction). A junction choice stays set until that junction is passed or "
+        "you choose again; follow_lane does not cancel it. A turn that your lane cannot make is ignored at the junction "
+        "(the car goes the way the lane goes): change lanes first if needed. "
+        f"Speed is {limits.speed_min}-{limits.speed_max} m/s (typically {limits.typical_speed}). "
+        f"Duration is {limits.duration_min:g}-{limits.duration_max:g} s: the command's lifetime, "
+        "not a minimum interval before its replacement. "
+        "reason is an optional brief annotation, recorded for the operator; it never affects the car. "
+        "Commands replace globally and start on acceptance. Motion continues while you think; "
+        "expiry starts braking. "
+        "Use stop_now then observe to confirm standstill. "
+        "A rejected command leaves the previous one unchanged; after an uncertain result, observe rather than blindly retrying. "
+        "sim_time_s is the simulator clock; compare it across calls to learn your own latency."
+    )
+
+
+def tool_schemas(limits: Limits, control: str = "manual") -> list[dict]:
     """OpenAI function-calling definitions."""
+    if control == "assist":
+        return assist_tool_schemas(limits)
     # no maxLength: some backends (Gemma on GMI) reject it; the runner truncates reason instead
     reason = {"type": "string", "description": f"at most {REASON_MAX_CHARS} characters"}
     return [
@@ -103,6 +137,59 @@ def tool_schemas(limits: Limits) -> list[dict]:
     ]
 
 
+def assist_tool_schemas(limits: Limits) -> list[dict]:
+    reason = {"type": "string", "description": f"at most {REASON_MAX_CHARS} characters"}
+    observe, _, stop = tool_schemas(limits, "manual")
+    observe = {**observe, "function": {**observe["function"], "description":
+               "See the road, actual speed, lane and command state. Motion continues as you think."}}
+    set_motion = {
+        "type": "function",
+        "function": {
+            "name": "set_motion",
+            "description": (
+                "Replace motion now. The car keeps its lane by itself. maneuver: follow_lane, turn_left / turn_right / "
+                "go_straight (at the next junction), change_lane_left / change_lane_right. "
+                f"Speed {limits.speed_min}-{limits.speed_max} m/s, typically {limits.typical_speed}. "
+                f"Duration {limits.duration_min:g}-{limits.duration_max:g} s. Duration is the lifetime, not a minimum "
+                "replacement interval. Expiry starts braking, not guaranteed standstill. "
+                "reason: optional short note on what this command is for; recorded, never executed."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "maneuver": {"type": "string", "enum": MANEUVERS},
+                    "speed_mps": {"type": "number", "minimum": limits.speed_min, "maximum": limits.speed_max},
+                    "duration_s": {"type": "number", "minimum": limits.duration_min, "maximum": limits.duration_max},
+                    "reason": reason,
+                },
+                "required": ["maneuver", "speed_mps", "duration_s"],
+                "additionalProperties": False,
+            },
+        },
+    }
+    return [observe, set_motion, stop]
+
+
+def validate_assist_motion(args: dict, limits: Limits) -> tuple["Motion | None", str]:
+    allowed = {"maneuver", "speed_mps", "duration_s", "reason"}
+    extra = set(args) - allowed
+    if extra:
+        return None, f"unexpected arguments: {sorted(extra)}"
+    try:
+        m = Motion(direction="straight", steering_percent=0.0, speed_mps=float(args["speed_mps"]),
+                   duration_s=float(args["duration_s"]), reason=str(args.get("reason", ""))[:REASON_MAX_CHARS],
+                   maneuver=str(args["maneuver"]))
+    except (KeyError, TypeError, ValueError) as e:
+        return None, f"invalid arguments: {e}"
+    if m.maneuver not in MANEUVERS:
+        return None, f"maneuver must be one of {MANEUVERS}"
+    if not limits.speed_min <= m.speed_mps <= limits.speed_max:
+        return None, f"speed_mps must be {limits.speed_min}-{limits.speed_max}"
+    if not limits.duration_min <= m.duration_s <= limits.duration_max:
+        return None, f"duration_s must be {limits.duration_min:g}-{limits.duration_max:g}"
+    return m, ""
+
+
 @dataclass
 class Motion:
     direction: str
@@ -110,6 +197,7 @@ class Motion:
     speed_mps: float
     duration_s: float
     reason: str = ""
+    maneuver: str = ""  # assist control only
 
     @property
     def steer_signed(self) -> float:
@@ -118,7 +206,9 @@ class Motion:
         return sign * self.steering_percent / 100.0
 
 
-def validate_motion(args: dict, limits: Limits) -> tuple[Motion | None, str]:
+def validate_motion(args: dict, limits: Limits, control: str = "manual") -> tuple[Motion | None, str]:
+    if control == "assist":
+        return validate_assist_motion(args, limits)
     allowed = {"direction", "steering_percent", "speed_mps", "duration_s", "reason"}
     extra = set(args) - allowed
     if extra:

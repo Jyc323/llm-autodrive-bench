@@ -54,7 +54,9 @@ class CarlaSim(Sim):
         from ..scenarios.carla_scenarios import SCENARIOS
 
         self.carla = _import_carla()
-        self.scenario_name, self.scenario_cls = scenario, SCENARIOS[scenario]
+        # "S1M" = S1 with manual (DrivingBench) steering; every other scenario uses lane-keeping assist
+        self.control = "manual" if scenario.endswith("M") else "assist"
+        self.scenario_name, self.scenario_cls = scenario, SCENARIOS[scenario.rstrip("M")]
         self.limits, self.dt = limits, dt
         self.record, self.chase_cam = record, chase_cam
         self.front_size, self.chase_size = front_size, chase_size
@@ -131,6 +133,11 @@ class CarlaSim(Sim):
         self.cmd = CommandState()
         self.best_i = 0
         self.steer = 0.0
+        self.path, self.pending_turn, self.maneuver = [], None, "follow_lane"
+        try:
+            self.max_steer_deg = max(w.max_steer_angle for w in self.ego.get_physics_control().wheels) or 70.0
+        except Exception:
+            self.max_steer_deg = 70.0
         self.t0 = None
         self._red_seen = set()
         if self.record:
@@ -232,7 +239,10 @@ class CarlaSim(Sim):
         carla = self.carla
         now = self.now()
         v_t, s_t = self.cmd.targets(now)
-        target = -s_t * 1.0  # carla: right-positive, fraction of MAX_STEER
+        if self.control == "assist":
+            target = self._assist_steer()  # carla sign (right-positive), fraction of MAX_STEER
+        else:
+            target = -s_t * 1.0  # carla: right-positive, fraction of MAX_STEER
         ds = max(-STEER_RATE_PER_S * self.dt, min(STEER_RATE_PER_S * self.dt, target - self.steer))
         self.steer += ds
         v = self.speed()
@@ -251,6 +261,98 @@ class CarlaSim(Sim):
         self._update_metrics()
         if self.frames_cb:
             self.frames_cb(self)
+
+    # ----- lane-keeping assist -----
+    def set_motion(self, motion):
+        if self.control != "assist":
+            return super().set_motion(motion)
+        m = motion.maneuver
+        if m.startswith("change_lane"):
+            here = self.map.get_waypoint(self.ego.get_location(), lane_type=self.carla.LaneType.Driving)
+            side = here.get_left_lane() if m.endswith("left") else here.get_right_lane()
+            ok = (side is not None and side.lane_type == self.carla.LaneType.Driving
+                  and side.lane_id * here.lane_id > 0 and not here.is_junction)
+            if not ok:
+                return {"status": "rejected", "error": f"no lane to the {m.split('_')[-1]} in your direction here"}
+            ahead = side.next(max(8.0, self.speed() * 2.0))
+            self.path = [here] + (ahead[:1] if ahead else [side])
+        elif m in ("turn_left", "turn_right", "go_straight"):
+            self.pending_turn = {"turn_left": "left", "turn_right": "right", "go_straight": "straight"}[m]
+            self._trim_path_to_junction()
+        self.maneuver = m
+        return super().set_motion(motion)
+
+    def _trim_path_to_junction(self):
+        """Forget the planned path from the next junction on, so it is re-planned with the new choice."""
+        for i, w in enumerate(self.path):
+            if w.is_junction:
+                self.path = self.path[:i]
+                return
+
+    def _choose(self, options):
+        def turn(w):
+            far = w.next(15.0)
+            return _yaw_diff_deg(far[0].transform.rotation.yaw, w.transform.rotation.yaw) if far else 0.0
+        want = self.pending_turn or "straight"
+        turns = [(turn(w), w) for w in options]
+        if want == "left":
+            pick = min(turns, key=lambda t: t[0])  # CARLA yaw grows to the right: most negative = left
+            ok = pick[0] < -30
+        elif want == "right":
+            pick = max(turns, key=lambda t: t[0])
+            ok = pick[0] > 30
+        else:
+            pick = min(turns, key=lambda t: abs(t[0]))
+            ok = abs(pick[0]) <= 30
+        if not ok:  # the lane cannot make that turn: go the way the lane goes (the straightest)
+            pick = min(turns, key=lambda t: abs(t[0]))
+        return pick[1]
+
+    def _extend_path(self, length=60):
+        if not self.path:
+            self.path = [self.map.get_waypoint(self.ego.get_location(), lane_type=self.carla.LaneType.Driving)]
+        while len(self.path) < length:
+            nxt = self.path[-1].next(1.0)
+            if not nxt:
+                break
+            if len(nxt) > 1:
+                w = self._choose(nxt)
+                self.pending_turn = None  # consumed by this junction
+            else:
+                w = nxt[0]
+            self.path.append(w)
+
+    def _assist_steer(self) -> float:
+        tf = self.ego.get_transform()
+        loc = tf.location
+        # drop path points the car has passed
+        while len(self.path) > 2 and loc.distance(self.path[0].transform.location) < 2.0:
+            self.path.pop(0)
+        if len(self.path) > 2:
+            d = [loc.distance(w.transform.location) for w in self.path[:20]]
+            n = int(np.argmin(d))
+            self.path = self.path[n:]
+        self._extend_path()
+        look = max(5.0, 0.9 * self.speed() + 3.0)
+        target = next((w for w in self.path if loc.distance(w.transform.location) >= look), self.path[-1])
+        t = target.transform.location
+        alpha = math.radians(_yaw_diff_deg(math.degrees(math.atan2(t.y - loc.y, t.x - loc.x)), tf.rotation.yaw))
+        delta = math.degrees(math.atan2(2.0 * 2.9 * math.sin(alpha), look))  # pure pursuit, wheelbase ~2.9 m
+        carla_steer = max(-1.0, min(1.0, delta / self.max_steer_deg))
+        return max(-1.0, min(1.0, carla_steer / MAX_STEER))  # in units of MAX_STEER, like manual mode
+
+    def lanes(self) -> dict:
+        here = self.map.get_waypoint(self.ego.get_location(), lane_type=self.carla.LaneType.Driving)
+        def count(get):
+            n, w = 0, here
+            for _ in range(6):
+                w = get(w)
+                if w is None or w.lane_type != self.carla.LaneType.Driving or w.lane_id * here.lane_id <= 0:
+                    break
+                n += 1
+            return n
+        return {"lanes_to_your_left": count(lambda w: w.get_left_lane()),
+                "lanes_to_your_right": count(lambda w: w.get_right_lane())}
 
     def _drain(self):
         while not self._front_q.empty():
@@ -356,6 +458,11 @@ class CarlaSim(Sim):
         self._drain()
         summary = self.base_summary()
         summary["route_hint"] = self.route_hint()
+        if self.control == "assist":
+            summary.pop("steering_percent", None)
+            summary["maneuver"] = self.maneuver
+            summary["next_junction_choice"] = self.pending_turn
+            summary.update(self.lanes())
         if track == "text":
             summary["scene"] = self.scene()
             return summary, None

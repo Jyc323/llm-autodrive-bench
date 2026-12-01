@@ -35,6 +35,11 @@ Local project folder: `/Users/jiayuli/Desktop/GMI/llm-autodrive-bench/` (this fi
 - Probe ($0.11): 17 models pass tools + vision (GLM-5.3-Flash, Qwen3.8-Flash/Max, Qwen3.6-Plus, Qwen3.5-397B, MiniMax-M3, MiMo-V2.6-Pro, DeepSeek V4 Flash vision-exp, Hunyuan 4, Kimi K3, Gemini 3.8 Flash, GPT-6 Sol, GPT-6 Luna, Grok 4.6, GPT-5.6 Sol, Gemini 4 Carbon, GPT-6 Astra); text only: GLM-5.3, DeepSeek-V4-Pro. Failed: Gemma 4 (our schema, fixed), Kimi-K2.5 and Nemotron (GMI 503, retry), Step-5-Preview (invalid id, removed). GPT-6 Luna: 27 s latency, ~4.8k tokens/image.
 - Probe estimate for plan_main: ~$62 (assumes 60 turns/run; pilot will replace it with real numbers).
 
+## 0e. Decision (2026-12-01, after pilot): two control modes
+- Pilot finding: with DrivingBench-style manual steering at ~1 command/s, every model crashed within 30-40 m of S1 (misjudged steering scale; open loop can't hold a lane at town speed). S2 pedestrian worked and discriminated.
+- Owner chose **both**: road scenarios S1/S2/S3/S5 use **lane-keeping assist** (model picks maneuver: follow_lane / turn_left / turn_right / go_straight / change_lane_*, speed, stop); **S1M** = S1 with manual steering as hard mode. Story: "DrivingBench tests whether LLMs can steer; we test whether they make the right driving decisions — and show what happens without assist."
+- Pilot gems for the video: Qwen read a 20 s old frame as "green" (realtime) and ran the red; GLM held 12% left steer through 8 s of thinking after the bend ended and hit a tree; Qwen drove past a pedestrian stepping out from a van saying "lane clear".
+
 ## 1. One-line pitch
 DrivingBench put 4–8 frontier models in a real car, 1–3 tries each. We put 12+ models, open-weight included, through the same 3-tool driving interface in photoreal CARLA (UE5), multiple seeds each, plus the dangerous tests nobody can run in a real car, and we split "smart" from "fast".
 

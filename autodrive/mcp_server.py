@@ -42,7 +42,7 @@ class RealtimeLoop:
 def build(sim, track: str, seed: int) -> FastMCP:
     sim.reset(seed)
     loop = RealtimeLoop(sim, track)
-    server = FastMCP(SERVER_NAME, instructions=instructions(sim.limits, track) + f" Objective: {sim.objective}")
+    server = FastMCP(SERVER_NAME, instructions=instructions(sim.limits, track, sim.control) + f" Objective: {sim.objective}")
 
     def text(obj):
         return TextContent(type="text", text=json.dumps(obj, separators=(",", ":")))
@@ -96,6 +96,7 @@ def main():
     from .__main__ import make_sim
 
     sim = make_sim(a.sim, a.scenario, a.host, a.port)
+    sim.control = "manual"  # the MCP server exposes DrivingBench's manual steering tools
     build(sim, a.track, a.seed).run()
 
 

@@ -12,7 +12,7 @@ def stub(monkeypatch):
     monkeypatch.setitem(sys.modules, "carla", fake_carla)
 
 
-@pytest.mark.parametrize("scenario", ["S1", "S2", "S5"])
+@pytest.mark.parametrize("scenario", ["S1", "S1M", "S2", "S5"])
 def test_carla_episode(tmp_path, scenario):
     import autodrive.ledger as L
     from autodrive.config import ModelSpec
