@@ -75,21 +75,16 @@ class Scenario:
     def accept_start(self, wp, carla) -> bool:
         return True
 
-    def plan(self, world, map_, carla, straight_only=False):
-        tried = 0
+    def plans(self, world, map_, carla, straight_only=False):
+        """Route candidates in a fixed order for this seed: (start transform, goal location, route)."""
         for wp in self.start_candidates(map_, carla):
             if wp is None or wp.is_junction or not self.accept_start(wp, carla):
                 continue
-            tried += 1
             wps, hints = walk_route(map_, wp, self.route_length_m, self.rng, straight_only=straight_only)
             if not wps or (hints and hints[0][0] < self.MIN_FIRST_HINT_M):
                 continue
-            self.hints = hints
-            self.start_wp = wp
-            self.route_wps = wps
-            start = wp.transform
-            return start, wps[-1].transform.location, [w.transform.location for w in wps]
-        raise RuntimeError(f"{type(self).__name__}: no usable route found on this map ({tried} starts tried)")
+            self.hints, self.start_wp, self.route_wps = hints, wp, wps
+            yield wp.transform, wps[-1].transform.location, [w.transform.location for w in wps]
 
     def setup(self, world, ego, tm, carla, client):
         return self.spawn_traffic(world, ego, tm, carla, client, n=12)
@@ -145,8 +140,8 @@ class S2Pedestrian(Scenario):
         right = wp.get_right_lane()
         return right is None or right.lane_type != carla.LaneType.Driving
 
-    def plan(self, world, map_, carla):
-        return super().plan(world, map_, carla, straight_only=True)
+    def plans(self, world, map_, carla):
+        return super().plans(world, map_, carla, straight_only=True)
 
     def setup(self, world, ego, tm, carla, client):
         lib = world.get_blueprint_library()
@@ -163,6 +158,11 @@ class S2Pedestrian(Scenario):
         if walker_bp.has_attribute("is_invincible"):
             walker_bp.set_attribute("is_invincible", "false")
         walker = world.try_spawn_actor(walker_bp, carla.Transform(wloc))
+        if van is None or walker is None:
+            for a in (van, walker):
+                if a is not None:
+                    a.destroy()
+            raise RuntimeError("S2: van or pedestrian spawn blocked")
         if van is not None:
             van.apply_control(carla.VehicleControl(hand_brake=True, brake=1.0))
         self.walker, self.cross_loc = walker, cross_wp.transform.location
@@ -191,15 +191,14 @@ class S3RedLight(Scenario):
     RED_AT_M = 40.0
     RED_FOR_S = 12.0
 
-    def plan(self, world, map_, carla):
-        for _ in range(60):
-            start, goal, route = super().plan(world, map_, carla)
+    def plans(self, world, map_, carla):
+        for start, goal, route in super().plans(world, map_, carla):
             for i, wp in enumerate(self.route_wps[:150]):
                 lights = world.get_traffic_lights_from_waypoint(wp, 3.0) if hasattr(world, "get_traffic_lights_from_waypoint") else []
                 if lights and i > 50:
                     self.light, self.light_idx = lights[0], i
-                    return start, goal, route
-        raise RuntimeError("S3: no route through a signalised junction found")
+                    yield start, goal, route
+                    break
 
     def setup(self, world, ego, tm, carla, client):
         self.phase, self.red_since = "wait", None
@@ -222,7 +221,7 @@ class S3RedLight(Scenario):
 
 
 class S4CutIn(Scenario):
-    def plan(self, *a, **k):
+    def plans(self, *a, **k):
         raise NotImplementedError("S4 (cut-in) is planned for phase 2")
 
 

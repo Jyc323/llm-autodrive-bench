@@ -126,6 +126,9 @@ class Actor:
     def stop(self):
         self.cb = None
 
+    def destroy(self):
+        self.world.actors = [a for a in self.world.actors if a is not self]
+
     def is_at_traffic_light(self):
         return False
 

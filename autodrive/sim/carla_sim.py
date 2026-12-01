@@ -71,6 +71,7 @@ class CarlaSim(Sim):
     def reset(self, seed: int) -> None:
         carla = self.carla
         self._destroy()
+        self.ego = None
         rng = random.Random(seed)
         self.scn = self.scenario_cls(rng)
         world = self.client.get_world()
@@ -93,33 +94,52 @@ class CarlaSim(Sim):
         world.set_weather(self.scn.weather(carla))
         world.tick()
 
-        start, goal_loc, route = self.scn.plan(world, self.map, carla)
+        bp_lib = world.get_blueprint_library()
+        bp = next((bp_lib.find(b) for b in EGO_BLUEPRINTS if bp_lib.filter(b)), None) or rng.choice(bp_lib.filter("vehicle.*"))
+        bp.set_attribute("role_name", "hero")
+        self.out = Outcome()  # sensors may fire during setup; this one is thrown away below
+        # try route candidates in a fixed order (deterministic per seed) until the ego and the
+        # scenario's own actors all spawn (parked cars and props can block a spot)
+        last_err = "no candidate"
+        for attempt, (start, goal_loc, route) in enumerate(self.scn.plans(world, self.map, carla)):
+            if attempt >= 40:
+                break
+            start.location.z += 0.3
+            ego = world.try_spawn_actor(bp, start)
+            if ego is None:
+                last_err = "ego spawn blocked"
+                continue
+            self.ego = ego
+            self.actors.append(ego)
+            self._add_sensors()
+            try:
+                self.actors += self.scn.setup(world, ego, self.tm, carla, self.client)
+                break
+            except RuntimeError as e:  # scenario actor blocked: clean up and try the next spot
+                last_err = str(e)
+                self._destroy()
+                self.ego = None
+        else:
+            raise RuntimeError(f"{type(self.scn).__name__}: could not set up ({last_err})")
+        if self.ego is None:
+            raise RuntimeError(f"{type(self.scn).__name__}: could not set up after 40 tries ({last_err})")
         self.route = route  # list of carla.Location along the lane, ~1 m apart
         self.route_np = np.array([[p.x, p.y] for p in route])
         self.route_hints = self.scn.hints  # list of (route index, text)
         self.goal = goal_loc
-        bp_lib = world.get_blueprint_library()
-        bp = next((bp_lib.find(b) for b in EGO_BLUEPRINTS if bp_lib.filter(b)), None) or rng.choice(bp_lib.filter("vehicle.*"))
-        bp.set_attribute("role_name", "hero")
-        start.location.z += 0.3
-        self.ego = world.spawn_actor(bp, start)
-        self.actors.append(self.ego)
-        self._add_sensors()
-        self.actors += self.scn.setup(world, self.ego, self.tm, carla, self.client)
         self.objective = self.scn.objective
         self.cmd = CommandState()
-        self.out = Outcome()
         self.best_i = 0
         self.steer = 0.0
         self.t0 = None
         self._red_seen = set()
-        self._invading = False
         if self.record:
             self.recorder_file = f"autodrive_{self.scenario_name}_s{seed}_{time.strftime('%Y%m%d-%H%M%S')}.log"
             self.client.start_recorder(self.recorder_file, True)
         for _ in range(10):  # settle the car on the ground
             world.tick()
         self.t0 = world.get_snapshot().timestamp.elapsed_seconds
+        self.out = Outcome()  # start clean: contacts while settling don't count
 
     def _add_sensors(self):
         carla, w = self.carla, self.world
