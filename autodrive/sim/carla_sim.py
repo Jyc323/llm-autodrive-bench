@@ -281,12 +281,16 @@ class CarlaSim(Sim):
         self.out.sim_time_s = self.now()
         self.out.extra["distance_to_goal_m"] = round(goal_d, 1)
 
+    OFF_ROUTE_LIMIT_S = 10.0  # more than 10 s away from the route (wrong turn, lost): end the run
+
     def done(self):
         if self.out.finished:
             self.out.end_reason = "finished"
         elif self.out.collisions:
             self.out.end_reason = "collision"
-        return bool(self.out.finished or self.out.collisions)
+        elif self.out.off_route_s > self.OFF_ROUTE_LIMIT_S:
+            self.out.end_reason = "off_route"
+        return bool(self.out.finished or self.out.collisions or self.out.off_route_s > self.OFF_ROUTE_LIMIT_S)
 
     def outcome(self):
         o = self.out
@@ -295,6 +299,9 @@ class CarlaSim(Sim):
 
     # ----- observation -----
     def route_hint(self) -> str:
+        loc = self.ego.get_location()
+        if np.min(np.linalg.norm(self.route_np - np.array([loc.x, loc.y]), axis=1)) > 4.0:
+            return "you have left the route: stop safely"
         remaining = (len(self.route_np) - 1 - self.best_i)
         if remaining < 25:
             return f"destination in about {remaining} m on your side of the road: stop there"

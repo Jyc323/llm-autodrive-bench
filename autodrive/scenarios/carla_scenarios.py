@@ -14,33 +14,42 @@ def _yaw_change(a, b):
     return (b - a + 180.0) % 360.0 - 180.0
 
 
+def junction_hints(wps):
+    """One hint per junction on the route, placed at the junction entry, labelled by the heading change
+    across it. Covers turns forced by the lane itself (turn-only lanes have a single successor, so they
+    are not a branch): the pilot's S1 seed 0 used such a lane and every model drove straight into a building."""
+    hints, i, n = [], 1, len(wps)
+    while i < n:
+        if wps[i].is_junction and not wps[i - 1].is_junction:
+            j = i
+            while j < n and wps[j].is_junction:
+                j += 1
+            k = min(n - 1, j + 5)  # a few metres past the exit
+            turn = _yaw_change(wps[i - 1].transform.rotation.yaw, wps[k].transform.rotation.yaw)
+            text = ("turn right at the junction" if turn > 30 else
+                    "turn left at the junction" if turn < -30 else "go straight through the junction")
+            hints.append((i, text))
+            i = j
+        i += 1
+    return hints
+
+
 def walk_route(map_, start_wp, length_m, rng, straight_only=False, step=1.0):
     """Follow the lane from start_wp for length_m, choosing branches with rng.
     Returns (waypoints, hints[(index, text)]) or (None, None) on a dead end / failed constraint."""
-    wps, hints = [start_wp], []
+    wps = [start_wp]
     wp = start_wp
     while len(wps) * step < length_m:
         nxt = wp.next(step)
         if not nxt:
             return None, None
-        if len(nxt) > 1:
-            choice = rng.choice(nxt)
-            # describe the branch by the heading change 25 m on
-            far = choice.next(25.0)
-            turn = _yaw_change(wp.transform.rotation.yaw, far[0].transform.rotation.yaw) if far else 0.0
-            text = "turn right at the junction" if turn > 30 else ("turn left at the junction" if turn < -30 else "go straight through the junction")
-            if straight_only and abs(turn) > 10:
-                return None, None
-            hints.append((len(wps), text))
-            nxt = [choice]
-        wp = nxt[0]
+        wp = rng.choice(nxt) if len(nxt) > 1 else nxt[0]
         if straight_only and abs(_yaw_change(start_wp.transform.rotation.yaw, wp.transform.rotation.yaw)) > 6:
             return None, None
         if straight_only and wp.is_junction:
             return None, None
         wps.append(wp)
-    # hints for plain bends (no branch), so text-track models know what is coming
-    return wps, hints
+    return wps, junction_hints(wps)
 
 
 class Scenario:
