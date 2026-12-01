@@ -30,6 +30,11 @@ Local project folder: `/Users/jiayuli/Desktop/GMI/llm-autodrive-bench/` (this fi
 - CARLA 1.0 (UE5) needs ~130 GB; switched to **CARLA 0.9.16 (UE4, ~20 GB)**, installed at `D:\CARLA\CARLA_0.9.16\CarlaUE4.exe`. Client: `pip install carla==0.9.16` (PyPI wheels for Python 3.10-3.12).
 - Code uses only the stable 0.9.x API, so 1.0 can be added later for hero shots. Recorder logs don't carry across versions: hero scenes would be re-run in 1.0 with 1-2 models.
 
+## 0d. Phase 0 results (2026-12-01)
+- Smoke test passed: CARLA 0.9.16 server + client in WSL (mirrored), Town10HD_Opt, Tesla Model 3, 5 s sim in 1.4 s wall; front and chase cameras OK.
+- Probe ($0.11): 17 models pass tools + vision (GLM-5.3-Flash, Qwen3.8-Flash/Max, Qwen3.6-Plus, Qwen3.5-397B, MiniMax-M3, MiMo-V2.6-Pro, DeepSeek V4 Flash vision-exp, Hunyuan 4, Kimi K3, Gemini 3.8 Flash, GPT-6 Sol, GPT-6 Luna, Grok 4.6, GPT-5.6 Sol, Gemini 4 Carbon, GPT-6 Astra); text only: GLM-5.3, DeepSeek-V4-Pro. Failed: Gemma 4 (our schema, fixed), Kimi-K2.5 and Nemotron (GMI 503, retry), Step-5-Preview (invalid id, removed). GPT-6 Luna: 27 s latency, ~4.8k tokens/image.
+- Probe estimate for plan_main: ~$62 (assumes 60 turns/run; pilot will replace it with real numbers).
+
 ## 1. One-line pitch
 DrivingBench put 4–8 frontier models in a real car, 1–3 tries each. We put 12+ models, open-weight included, through the same 3-tool driving interface in photoreal CARLA (UE5), multiple seeds each, plus the dangerous tests nobody can run in a real car, and we split "smart" from "fast".
 

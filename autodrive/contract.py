@@ -52,7 +52,8 @@ def instructions(limits: Limits, track: str) -> str:
 
 def tool_schemas(limits: Limits) -> list[dict]:
     """OpenAI function-calling definitions."""
-    reason = {"type": "string", "maxLength": REASON_MAX_CHARS}
+    # no maxLength: some backends (Gemma on GMI) reject it; the runner truncates reason instead
+    reason = {"type": "string", "description": f"at most {REASON_MAX_CHARS} characters"}
     return [
         {
             "type": "function",

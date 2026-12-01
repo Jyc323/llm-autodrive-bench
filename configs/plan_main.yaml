@@ -1,17 +1,26 @@
-# Main plan. Edit after the pilot: drop models that failed the probe, fit seeds to the budget.
-# `python -m autodrive batch configs/plan_main.yaml --dry-run` lists the runs first.
+# Main plan. Run the pilot first, then check the cost estimate:
+#   python -m autodrive batch configs/plan_main.yaml --dry-run
+# (the estimate uses the latest results/probe_*.json, or real $/run from the pilot once it exists)
 budget_usd: 80
 max_run_cost_usd: 1.5
 sim: carla
 runs:
+  # all main vision models: four road scenarios, turn clock
   - models: ["role:main"]
     scenarios: [S1, S2, S3, S5]
     seeds: [0, 1, 2]
     clocks: [turn]
+  # smart vs fast: the pedestrian scenario again under the realtime clock
   - models: ["role:main"]
     scenarios: [S2]
     seeds: [0, 1, 2]
     clocks: [realtime]
+  # eyes vs no eyes: one vision model on the text track
+  - models: [Qwen/Qwen3.8-Flash]
+    track: text
+    scenarios: [S1, S2, S3]
+    seeds: [0, 1, 2]
+    clocks: [turn]
   # DrivingBench's own models: a few runs only (expensive)
   - models: ["role:calibration"]
     scenarios: [S2]
