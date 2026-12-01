@@ -24,6 +24,7 @@ class RunVideo:
         self.writer = imageio.get_writer(str(path), fps=fps, codec="libx264", quality=7, macro_block_size=8)
         self.label, self.sidebar = label, sidebar
         self.reason, self.latency, self.crash = "", None, 0
+        self.thinking_from = None  # sim time when the current model call started (world still running)
         self.f_big, self.f_small = _font(26), _font(18)
 
     def note(self, reason: str | None = None, latency: float | None = None):
@@ -35,7 +36,7 @@ class RunVideo:
     def flash(self, frames: int = 10):
         self.crash = frames
 
-    def add(self, rgb: np.ndarray, speed: float, steer: float, sim_t: float):
+    def add(self, rgb: np.ndarray, speed: float, steer: float, sim_t: float, state: str = ""):
         h, w = rgb.shape[:2]
         canvas = Image.new("RGB", (w + self.sidebar, h), (18, 18, 22))
         frame = Image.fromarray(rgb)
@@ -50,8 +51,16 @@ class RunVideo:
         lat = f"{self.latency:.1f}s" if self.latency is not None else "-"
         d.text((x, 56), f"t {sim_t:5.1f}s   speed {speed:4.1f} m/s", font=self.f_small, fill=(200, 200, 200))
         d.text((x, 80), f"steer {steer * 100:+5.0f}%   think {lat}", font=self.f_small, fill=(200, 200, 200))
-        y = 120
-        for line in textwrap.wrap(self.reason, 38)[:14]:
+        # what the car is doing and why: viewers otherwise read expiry braking as random braking
+        if self.thinking_from is not None:
+            d.text((x, 104), f"MODEL THINKING  {sim_t - self.thinking_from:4.1f}s", font=self.f_small, fill=(255, 210, 60))
+        if state == "braking":
+            d.text((x, 128), "BRAKING: command expired" if not self.reason.startswith("stop") else "BRAKING: stop_now",
+                   font=self.f_small, fill=(255, 90, 90))
+        elif state == "stopped":
+            d.text((x, 128), "STOPPED", font=self.f_small, fill=(255, 150, 150))
+        y = 160
+        for line in textwrap.wrap(self.reason, 38)[:13]:
             d.text((x, y), line, font=self.f_small, fill=(150, 220, 255))
             y += 24
         self.writer.append_data(np.array(canvas))

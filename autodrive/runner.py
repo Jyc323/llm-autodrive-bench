@@ -155,7 +155,11 @@ class Episode:
             self.cost += res.cost_usd
             # the world keeps moving while the model thinks
             world_s = res.latency_s if cfg.clock == "realtime" else cfg.think_s
+            if self.video:
+                self.video.thinking_from = self.sim.now()  # HUD: "thinking" while the world runs on
             self.sim.advance(world_s)
+            if self.video:
+                self.video.thinking_from = None
             if self.video:
                 self.video.note(latency=res.latency_s)
             self.log("model", turn=turn, latency_s=round(res.latency_s, 3), world_s=round(world_s, 3),
@@ -251,6 +255,7 @@ class Episode:
             if counter["n"] % self.cfg.video_every == 0:
                 frame = sim.render()
                 if frame is not None:
-                    self.video.add(frame, sim.speed(), sim.steering_fraction(), sim.now())
+                    self.video.add(frame, sim.speed(), sim.steering_fraction(), sim.now(),
+                                   state=sim.cmd.state_name(sim.now(), sim.speed()))
 
         self.sim.frames_cb = on_tick
