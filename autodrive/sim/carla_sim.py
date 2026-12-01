@@ -175,7 +175,7 @@ class CarlaSim(Sim):
         mag = math.sqrt(imp.x ** 2 + imp.y ** 2 + imp.z ** 2)
         other = ev.other_actor.type_id if ev.other_actor else "static"
         # one entry per other actor; CARLA sends many events per contact
-        if any(c["other_id"] == (ev.other_actor.id if ev.other_actor else -1) for c in self.out.collisions):
+        if any(c.get("other_id") == (ev.other_actor.id if ev.other_actor else -1) for c in self.out.collisions):
             return
         self.out.collisions.append({"t": round(self.now(), 2), "other": other,
                                     "other_id": ev.other_actor.id if ev.other_actor else -1, "impulse": round(mag, 1)})
@@ -291,8 +291,7 @@ class CarlaSim(Sim):
     def outcome(self):
         o = self.out
         o.extra["recorder_file"] = self.recorder_file
-        o.collisions = [{k: c[k] for k in ("t", "other", "impulse")} for c in o.collisions]
-        return o
+        return o  # collisions keep other_id: the sensor callback needs it to de-duplicate
 
     # ----- observation -----
     def route_hint(self) -> str:
