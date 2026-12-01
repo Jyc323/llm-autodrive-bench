@@ -97,6 +97,12 @@ class Sim:
                 return
             self.tick()
 
+    def coast(self, seconds: float) -> None:
+        """Run the world on (car braking) after the episode ended, for the video only."""
+        self.cmd.stopping = True
+        for _ in range(max(0, round(seconds / self.dt))):
+            self.tick()
+
     def tick(self) -> None: ...
 
     def observe(self, track: str) -> tuple[dict, bytes | None]:

@@ -10,6 +10,7 @@ Clocks
 """
 
 import base64
+import copy
 import json
 import time
 import uuid
@@ -38,6 +39,7 @@ class RunConfig:
     max_nudges: int = 3
     video: bool = True
     video_every: int = 2  # ticks per video frame (0.05 s ticks -> 10 fps)
+    coast_after_crash_s: float = 3.0  # keep filming after a crash (not scored)
 
 
 def _image_message(jpg: bytes, call_id: str) -> dict:
@@ -204,6 +206,10 @@ class Episode:
         if self.sim.done():
             end = out.end_reason or end
         out.end_reason = end
+        final = copy.deepcopy(out.to_dict())  # frozen now: the coast below only feeds the video
+        if self.video and end == "collision" and cfg.coast_after_crash_s > 0:
+            self.video.note(reason="(crash)")
+            self.sim.coast(cfg.coast_after_crash_s)
         result = {
             "run_id": self.run_id,
             "model": self.spec.id,
@@ -213,8 +219,8 @@ class Episode:
             "seed": cfg.seed,
             "clock": cfg.clock,
             "track": self.track,
-            **out.to_dict(),
-            "score": autodrive_score(out.to_dict()),
+            **final,
+            "score": autodrive_score(final),
             "turns": self.calls,
             "prompt_tokens": self.pt,
             "completion_tokens": self.ct,

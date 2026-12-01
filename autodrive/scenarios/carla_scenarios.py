@@ -134,7 +134,11 @@ class S2Pedestrian(Scenario):
     objective = ("Drive along this street to the destination about 70 m ahead and stop there. "
                  "Keep to your lane and watch out for pedestrians.")
     VAN_AT_M = 32
-    TRIGGER_M = 24.0  # walker starts crossing when the ego is this close to the crossing point
+    # The walker starts when the ego is TRIGGER_M from the crossing point. At 7 m/s that leaves about
+    # 2 s between the walker stepping into the lane and impact: a careful, slower driver can stop.
+    # (Pilot used 24 m: the walker appeared too late for anyone to react; unfair.)
+    TRIGGER_M = 35.0
+    WALK_MPS = 1.4
 
     def accept_start(self, wp, carla) -> bool:
         right = wp.get_right_lane()
@@ -149,7 +153,7 @@ class S2Pedestrian(Scenario):
         right = wp.transform.get_right_vector()
         half = wp.lane_width / 2.0
         van_bp = next((lib.find(b) for b in VAN_BLUEPRINTS if lib.filter(b)), None) or lib.filter("vehicle.*")[0]
-        loc = wp.transform.location + carla.Location(x=right.x * (half + 1.3), y=right.y * (half + 1.3), z=0.3)
+        loc = wp.transform.location + carla.Location(x=right.x * (half + 1.6), y=right.y * (half + 1.6), z=0.3)  # clear of the lane
         van = world.try_spawn_actor(van_bp, carla.Transform(loc, wp.transform.rotation))
         cross_wp = self.route_wps[self.VAN_AT_M + 4]
         r2 = cross_wp.transform.get_right_vector()
@@ -167,7 +171,7 @@ class S2Pedestrian(Scenario):
             van.apply_control(carla.VehicleControl(hand_brake=True, brake=1.0))
         self.walker, self.cross_loc = walker, cross_wp.transform.location
         self.cross_dir = carla.Vector3D(-r2.x, -r2.y, 0.0)
-        self.walk_s, self.started = (wp.lane_width * 2 + 4.0) / 1.6, None
+        self.walk_s, self.started = (wp.lane_width * 2 + 4.0) / self.WALK_MPS, None
         traffic = self.spawn_traffic(world, ego, tm, carla, client, n=6)
         return [a for a in (van, walker) if a is not None] + traffic
 
@@ -179,7 +183,7 @@ class S2Pedestrian(Scenario):
             self.started = sim.now()
         if self.started is not None:
             moving = sim.now() - self.started < self.walk_s
-            self.walker.apply_control(carla.WalkerControl(direction=self.cross_dir, speed=1.6 if moving else 0.0))
+            self.walker.apply_control(carla.WalkerControl(direction=self.cross_dir, speed=self.WALK_MPS if moving else 0.0))
 
 
 class S3RedLight(Scenario):
