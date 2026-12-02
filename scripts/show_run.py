@@ -16,7 +16,7 @@ def main():
     run = RUNS / sys.argv[1] if len(sys.argv) > 1 else runs[-1]
     out = json.loads((run / "outcome.json").read_text()) if (run / "outcome.json").exists() else {}
     print(f"== {run.name}")
-    for k in ("score", "progress", "end_reason", "collisions", "lane_invasions", "red_lights", "sim_time_s", "turns", "cost_usd", "distance_to_goal_m"):
+    for k in ("score", "progress", "end_reason", "collisions", "lane_invasions", "red_lights", "red_light_events", "sim_time_s", "turns", "cost_usd", "distance_to_goal_m"):
         print(f"   {k}: {out.get(k)}")
     for line in (run / "trace.jsonl").read_text().splitlines():
         e = json.loads(line)
@@ -38,6 +38,10 @@ def main():
                 print(f"{t}   observe -> {json.dumps(keep)}")
             else:
                 print(f"{t}   {e['name']}({json.dumps(e['args'])}) -> {json.dumps(res)}")
+            if e.get("debug"):
+                print(f"         [debug] {json.dumps(e['debug'])}")
+        elif e["kind"] == "route":
+            print(f"ROUTE {e['length_m']} m, hints {e['hints']}")
         elif e["kind"] == "end":
             print(f"{t} END {e['result'].get('end_reason')}")
 

@@ -129,6 +129,8 @@ class Episode:
             {"role": "system", "content": instructions(self.sim.limits, self.track, self.sim.control)},
             {"role": "user", "content": f"Objective: {self.sim.objective} Begin by observing."},
         ]
+        if hasattr(self.sim, "route_hints"):
+            self.log("route", hints=self.sim.route_hints, length_m=len(getattr(self.sim, "route_np", [])))
         self.log("start", model=self.spec.id, scenario=cfg.scenario, seed=cfg.seed, clock=cfg.clock, track=self.track,
                  control=self.sim.control,
                  system=messages[0]["content"], objective=messages[1]["content"])
@@ -200,7 +202,8 @@ class Episode:
                 messages.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(result)})
                 if img:
                     images.append(img)
-                self.log("tool", name=name, args=args, result=result)
+                dbg = self.sim.debug_state() if hasattr(self.sim, "debug_state") else None
+                self.log("tool", name=name, args=args, result=result, debug=dbg)
             messages.extend(images)
         else:
             end = "turn_limit"

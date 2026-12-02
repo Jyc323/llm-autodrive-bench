@@ -40,7 +40,31 @@ pedestrian collision 0.50, vehicle 0.60, static 0.65, red light 0.70; plus 0.95 
 Red lights are counted when the car is inside a red light's area at more than 2 m/s (simplified).
 A run ends at the destination (stopped within 6 m), at the first collision, or at a time / turn / cost limit.
 
+## Limitation: we do not test low-level steering on roads (recorded 2026-12-01)
+Road scenarios S1/S2/S3/S5 use lane-keeping assist, so the leaderboard measures driving *decisions*, not whether an
+LLM can hold a lane with the steering wheel. Only S1M (manual, hard mode) touches that, on one route.
+
+Why manual steering fails on roads with today's LLMs (pilot evidence, 2026-12-01):
+- **Control rate.** Lane keeping is a closed loop that needs corrections several times per second. An LLM gives one
+  command per call. Measured latency per call in the pilot: Qwen3.8-Flash 2-8 s, GLM-5.3-Flash 1-16 s,
+  GPT-6 Luna 7-85 s. Even with the world paused (turn clock), each command is held open-loop for >= 1 s.
+- **Distance per decision.** At 7 m/s (town speed) one second is 7 m. A 3 degree heading error alone becomes ~0.4 m
+  of lateral drift per decision, and a held steering command keeps turning the car the whole time.
+  DrivingBench avoids this by driving at 0.5-3.5 m/s in a parking lot (1 s ~ 1-3 m).
+- **Scale and geometry from one image.** Models chose 15-20% steering for a "gentle bend"; at 7 m/s that is a turn of
+  roughly 20-30 m radius, i.e. a sharp corner. They also cannot read their own heading error precisely from a
+  single frame.
+- Result: every model crashed within 30-40 m on S1 with manual steering (6/6 runs), so a manual-only leaderboard
+  would rank who crashed later, not who drives better.
+So the limitation is the interface x speed x latency combination, not proof that LLMs "can't steer" in principle.
+
+Possible follow-up (not in v1): a cheap S1M ablation that separates the causes:
+(a) control rate: turn clock at 1.0 s vs 0.25 s per decision (world paused, so latency is removed);
+(b) speed cap: 3 / 5 / 7 m/s. Output: "maximum speed at which each model can still hold a lane".
+If models still fail at 0.25 s and 3 m/s, the bottleneck is spatial reasoning, not latency.
+
 ## Honesty rules for the write-up
 - "N seeds" is the claim, not significance.
 - Costs are GMI list prices from /v1/models (date stated); account discounts ignored.
+- Road scenarios use lane-keeping assist: say so wherever results are shown (see Limitation above).
 - The sim is not a real car. The cone-course comparison with DrivingBench uses their own simulator.

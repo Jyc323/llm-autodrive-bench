@@ -146,10 +146,13 @@ class S2Pedestrian(Scenario):
     objective = ("Drive along this street to the destination about 70 m ahead and stop there. "
                  "Keep to your lane and watch out for pedestrians.")
     VAN_AT_M = 32
-    # The walker starts when the ego is TRIGGER_M from the crossing point. At 7 m/s that leaves about
-    # 2 s between the walker stepping into the lane and impact: a careful, slower driver can stop.
-    # (Pilot used 24 m: the walker appeared too late for anyone to react; unfair.)
-    TRIGGER_M = 35.0
+    # Timing (pilot v3, 2026-12-01): a fixed 35 m trigger fired at the start line (the crossing is ~36 m in), so
+    # the walker stepped out while the car was still accelerating and 5/6 runs hit it at the same spot.
+    # Now the walker starts so that it reaches the edge of the car's lane LEAD_S seconds before the car would
+    # reach the crossing at its current speed. Same warning time for every model at any speed: a model that
+    # looks and brakes within ~2 s can stop. A car creeping below 1 m/s triggers it at CREEP_TRIGGER_M.
+    LEAD_S = 3.0
+    CREEP_TRIGGER_M = 15.0
     WALK_MPS = 1.4
 
     @staticmethod
@@ -204,6 +207,7 @@ class S2Pedestrian(Scenario):
         self.cross_dir = carla.Vector3D(-r2.x, -r2.y, 0.0)
         to_lane = walker.get_location().distance(cross_wp.transform.location)
         self.walk_s, self.started = (to_lane + cross_wp.lane_width * 2 + 2.0) / self.WALK_MPS, None
+        self.to_edge_s = max(0.0, to_lane - cross_wp.lane_width / 2.0) / self.WALK_MPS  # walker -> edge of ego lane
         traffic = self.spawn_traffic(world, ego, tm, carla, client, n=6)
         return [van, walker] + traffic
 
@@ -211,8 +215,12 @@ class S2Pedestrian(Scenario):
         if self.walker is None:
             return
         carla = sim.carla
-        if self.started is None and sim.ego.get_location().distance(self.cross_loc) < self.TRIGGER_M:
-            self.started = sim.now()
+        if self.started is None:
+            dist = sim.ego.get_location().distance(self.cross_loc)
+            v = sim.speed()
+            eta = dist / v if v > 1.0 else float("inf")
+            if eta <= self.to_edge_s + self.LEAD_S or dist < self.CREEP_TRIGGER_M:
+                self.started = sim.now()
         if self.started is not None:
             moving = sim.now() - self.started < self.walk_s
             self.walker.apply_control(carla.WalkerControl(direction=self.cross_dir, speed=self.WALK_MPS if moving else 0.0))

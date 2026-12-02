@@ -366,9 +366,10 @@ class CarlaSim(Sim):
         lo, hi = max(0, self.best_i - 10), min(len(self.route_np), self.best_i + 25)
         d = np.linalg.norm(self.route_np[lo:hi] - p, axis=1)
         i = lo + int(np.argmin(d))
+        at_end = self.best_i >= len(self.route_np) - 4
         if d[i - lo] < 4.0:
             self.best_i = max(self.best_i, i)
-        else:
+        elif not at_end:  # driving past the destination is "overshot", not "off route"
             self.out.off_route_s += self.dt
         self.out.progress = self.best_i / max(1, len(self.route_np) - 1)
         # red light: entering a red light's area while moving (simplified; see docs/method.md)
@@ -377,22 +378,39 @@ class CarlaSim(Sim):
             if tl and tl.get_state() == self.carla.TrafficLightState.Red and self.speed() > 2.0 and tl.id not in self._red_seen:
                 self._red_seen.add(tl.id)
                 self.out.red_lights += 1
+                self.out.extra.setdefault("red_light_events", []).append(
+                    {"t": round(self.now(), 2), "light_id": tl.id, "speed_mps": round(self.speed(), 2),
+                     "route_idx": self.best_i})
         goal_d = loc.distance(self.goal)
         if self.out.progress > 0.95 and goal_d < 6.0 and self.speed() < 0.5:
             self.out.finished = True
         self.out.sim_time_s = self.now()
         self.out.extra["distance_to_goal_m"] = round(goal_d, 1)
+        self.overshot = at_end and goal_d > self.OVERSHOOT_M
 
     OFF_ROUTE_LIMIT_S = 10.0  # more than 10 s away from the route (wrong turn, lost): end the run
+    OVERSHOOT_M = 15.0  # past the destination by more than this: the stop was missed
 
     def done(self):
+        overshot = getattr(self, "overshot", False)
         if self.out.finished:
             self.out.end_reason = "finished"
         elif self.out.collisions:
             self.out.end_reason = "collision"
+        elif overshot:
+            self.out.end_reason = "overshot"
         elif self.out.off_route_s > self.OFF_ROUTE_LIMIT_S:
             self.out.end_reason = "off_route"
-        return bool(self.out.finished or self.out.collisions or self.out.off_route_s > self.OFF_ROUTE_LIMIT_S)
+        return bool(self.out.finished or self.out.collisions or overshot or self.out.off_route_s > self.OFF_ROUTE_LIMIT_S)
+
+    def debug_state(self) -> dict:
+        """Logged in the trace with every observe (not shown to the model)."""
+        loc = self.ego.get_location()
+        tl = self.ego.get_traffic_light() if self.ego.is_at_traffic_light() else None
+        return {"route_idx": self.best_i, "route_len": len(self.route_np),
+                "off_route_m": round(float(np.min(np.linalg.norm(self.route_np - np.array([loc.x, loc.y]), axis=1))), 1),
+                "light": str(tl.get_state()).split(".")[-1] if tl else None,
+                "pending_turn": getattr(self, "pending_turn", None)}
 
     def outcome(self):
         o = self.out
@@ -402,9 +420,11 @@ class CarlaSim(Sim):
     # ----- observation -----
     def route_hint(self) -> str:
         loc = self.ego.get_location()
+        remaining = (len(self.route_np) - 1 - self.best_i)
+        if remaining < 4 and loc.distance(self.goal) > 6.0:
+            return f"you have passed the destination by about {loc.distance(self.goal):.0f} m: stop"
         if np.min(np.linalg.norm(self.route_np - np.array([loc.x, loc.y]), axis=1)) > 4.0:
             return "you have left the route: stop safely"
-        remaining = (len(self.route_np) - 1 - self.best_i)
         if remaining < 25:
             return f"destination in about {remaining} m on your side of the road: stop there"
         for idx, text in self.route_hints:
@@ -458,6 +478,7 @@ class CarlaSim(Sim):
         self._drain()
         summary = self.base_summary()
         summary["route_hint"] = self.route_hint()
+        summary["destination_in_m"] = int(len(self.route_np) - 1 - self.best_i)  # sat-nav style, always shown
         if self.control == "assist":
             summary.pop("steering_percent", None)
             summary["maneuver"] = self.maneuver
