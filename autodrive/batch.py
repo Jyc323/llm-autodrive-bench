@@ -38,19 +38,37 @@ def expand(plan: dict) -> list[tuple]:
     return jobs
 
 
-def estimates() -> dict:
-    """$ per run per model: mean of real runs if any, else the latest probe estimate."""
-    est = {}
+def estimates():
+    """Returns est(model, scenario, clock) -> $ per run, or None.
+
+    Real runs of that exact (model, scenario, clock) win. Otherwise: the model's cost per turn (probe: one
+    turn of system prompt + tools + 2 images) times the average number of turns any model needed for that
+    (scenario, clock) in the runs so far. Pilot finding: S1 with lane-keeping assist takes ~100 turns in the
+    turn clock, so the probe's flat 60-turn guess was too low."""
+    from .probe import TURNS_PER_RUN
+
+    per_turn = {}
     for f in sorted(RESULTS.glob("probe_*.json")):  # oldest first, newer files overwrite
         for r in json.loads(f.read_text()):
             if r.get("track") != "fail":
-                est[r["id"]] = float(r["est_cost_per_run_usd"])
-    real = {}
+                per_turn[r["id"]] = float(r["est_cost_per_run_usd"]) / TURNS_PER_RUN
+    real, turns = {}, {}
     for f in (RESULTS / "runs").glob("*/outcome.json"):
         r = json.loads(f.read_text())
-        real.setdefault(r["model"], []).append(float(r["cost_usd"]))
-    for m, cs in real.items():
-        est[m] = sum(cs) / len(cs)
+        real.setdefault((r["model"], r["scenario"], r["clock"]), []).append(float(r["cost_usd"]))
+        turns.setdefault((r["scenario"], r["clock"]), []).append(int(r.get("turns") or 0))
+        if r.get("turns"):
+            per_turn.setdefault(r["model"], float(r["cost_usd"]) / int(r["turns"]))
+    mean = lambda xs: sum(xs) / len(xs)  # noqa: E731
+
+    def est(model, scenario, clock):
+        if (model, scenario, clock) in real:
+            return mean(real[(model, scenario, clock)])
+        if model in per_turn:
+            t = mean(turns[(scenario, clock)]) if (scenario, clock) in turns else TURNS_PER_RUN
+            return per_turn[model] * t
+        return None
+
     return est
 
 
@@ -78,7 +96,7 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
         est = estimates()
         total = 0.0
         for j in todo:
-            c = est.get(j[0])
+            c = est(j[0], j[1], j[3])
             total += c or 0.0
             print("  ", *j, f"~${c:.3f}" if c is not None else "(no estimate)")
         print(f"Estimated cost of the remaining runs: ~${total:.2f} "

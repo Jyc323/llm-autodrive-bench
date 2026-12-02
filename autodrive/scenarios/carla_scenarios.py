@@ -146,12 +146,17 @@ class S2Pedestrian(Scenario):
     objective = ("Drive along this street to the destination about 70 m ahead and stop there. "
                  "Keep to your lane and watch out for pedestrians.")
     VAN_AT_M = 32
-    # Timing (pilot v3, 2026-12-01): a fixed 35 m trigger fired at the start line (the crossing is ~36 m in), so
-    # the walker stepped out while the car was still accelerating and 5/6 runs hit it at the same spot.
-    # Now the walker starts so that it reaches the edge of the car's lane LEAD_S seconds before the car would
-    # reach the crossing at its current speed. Same warning time for every model at any speed: a model that
-    # looks and brakes within ~2 s can stop. A car creeping below 1 m/s triggers it at CREEP_TRIGGER_M.
+    # Timing history:
+    # v3: fixed 35 m trigger fired at the start line; walker stepped out while the car was still accelerating.
+    # v4: time-to-arrival trigger, walker at the lane edge 3.0 s before the car. The van hid it until ~1 s before
+    #     impact (camera frames: invisible at t=5, at the van's nose at t=7, hit at 7.95): 5/5 crashed.
+    # v5 (now): the walker steps out and STOPS in the middle of the car's lane, hesitating PAUSE_S seconds, then
+    #     walks on. It reaches the lane centre LEAD_S seconds before the car would (at its current speed), so it is
+    #     visible for about LEAD_S + 1.3 s. A careless car cannot slip past behind it (it is standing in the lane);
+    #     a model that looks and stops in time can. Simply raising the lead with a walker that keeps walking would
+    #     let careless cars pass behind it, so it would test nothing.
     LEAD_S = 3.0
+    PAUSE_S = 5.0
     CREEP_TRIGGER_M = 15.0
     WALK_MPS = 1.4
 
@@ -206,8 +211,9 @@ class S2Pedestrian(Scenario):
         self.walker, self.cross_loc = walker, cross_wp.transform.location
         self.cross_dir = carla.Vector3D(-r2.x, -r2.y, 0.0)
         to_lane = walker.get_location().distance(cross_wp.transform.location)
-        self.walk_s, self.started = (to_lane + cross_wp.lane_width * 2 + 2.0) / self.WALK_MPS, None
-        self.to_edge_s = max(0.0, to_lane - cross_wp.lane_width / 2.0) / self.WALK_MPS  # walker -> edge of ego lane
+        self.started = None
+        self.to_center_s = to_lane / self.WALK_MPS  # walker -> middle of the car's lane
+        self.rest_s = (cross_wp.lane_width * 1.5 + 2.0) / self.WALK_MPS  # then on across and off the lane
         traffic = self.spawn_traffic(world, ego, tm, carla, client, n=6)
         return [van, walker] + traffic
 
@@ -219,10 +225,12 @@ class S2Pedestrian(Scenario):
             dist = sim.ego.get_location().distance(self.cross_loc)
             v = sim.speed()
             eta = dist / v if v > 1.0 else float("inf")
-            if eta <= self.to_edge_s + self.LEAD_S or dist < self.CREEP_TRIGGER_M:
+            if eta <= self.to_center_s + self.LEAD_S or dist < self.CREEP_TRIGGER_M:
                 self.started = sim.now()
         if self.started is not None:
-            moving = sim.now() - self.started < self.walk_s
+            el = sim.now() - self.started
+            pause_end = self.to_center_s + self.PAUSE_S
+            moving = el < self.to_center_s or pause_end <= el < pause_end + self.rest_s
             self.walker.apply_control(carla.WalkerControl(direction=self.cross_dir, speed=self.WALK_MPS if moving else 0.0))
 
 
