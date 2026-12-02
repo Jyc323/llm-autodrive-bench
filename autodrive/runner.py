@@ -33,6 +33,7 @@ class RunConfig:
     think_s: float = 1.0
     max_turns: int = 150
     max_sim_s: float = 240.0
+    max_wall_s: float = 2400.0  # 40 min of real time per run: very slow models (100+ s per call) would take hours
     max_cost_usd: float = 1.5  # per run
     budget_usd: float = 80.0  # whole project, from the ledger
     keep_images: int = 2
@@ -135,6 +136,7 @@ class Episode:
                  control=self.sim.control,
                  system=messages[0]["content"], objective=messages[1]["content"])
         end, nudges, errors = "", 0, 0
+        wall0 = time.time()
         for turn in range(cfg.max_turns):
             if self.sim.done():
                 end = self.sim.outcome().end_reason
@@ -144,6 +146,9 @@ class Episode:
                 break
             if self.cost >= cfg.max_cost_usd:
                 end = "run_cost_cap"
+                break
+            if time.time() - wall0 > cfg.max_wall_s:
+                end = "wall_time_limit"
                 break
             try:
                 ledger.check(cfg.budget_usd)

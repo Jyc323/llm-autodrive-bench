@@ -103,6 +103,7 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
               f"(probe/pilot based; models without an estimate not counted). Left in budget: ${budget - ledger.spent():.2f}")
         return
     sims = {}
+    server_errors = 0
     try:
         for mid, sc, seed, clock, track in todo:
             try:
@@ -120,7 +121,22 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
                 r = Episode(sims[sc], get_model(mid), cfg).run()
             except RuntimeError as e:  # scenario could not be set up: report, skip the rest of this scenario
                 print(f"SKIP {mid} {sc} s{seed} {clock}: {e}")
+                msg = str(e).lower()
+                if "time-out" in msg or "failed to generate map" in msg or "opendrive" in msg:
+                    server_errors += 1
+                    if server_errors >= 2:
+                        print("\nThe CARLA server looks broken (repeated time-outs / map errors). Restart it "
+                              "(end CarlaUE4 in Task Manager, then scripts/start_carla_from_wsl.sh direct) and "
+                              "run this batch again: finished runs are skipped.")
+                        break
+                    for s_ in sims.values():  # reconnect once: a fresh client and world handle
+                        try:
+                            s_.close()
+                        except Exception:
+                            pass
+                    sims = {}
                 continue
+            server_errors = 0
             print(f"{mid:<40} {sc} s{seed} {clock:<8} score {r['score']:6.1f}  {r['end_reason']:<14} ${r['cost_usd']:.3f}  total ${ledger.spent():.2f}")
     finally:
         for s in sims.values():

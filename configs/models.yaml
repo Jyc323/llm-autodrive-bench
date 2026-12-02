@@ -37,7 +37,7 @@ models:
   - {id: zai-org/GLM-5.3,           label: GLM-5.3,            org: Zhipu,    open: true,  role: main, track: text,   price: {in: 1.4,  out: 4.4}}
   - {id: zai-org/GLM-5.3-Flash,     label: GLM-5.3 Flash,      org: Zhipu,    open: true,  role: main, track: vision, price: {in: 0.15, out: 0.5}}
   - {id: XiaomiMiMo/MiMo-V2.6-Pro,  label: MiMo V2.6 Pro,      org: Xiaomi,   open: true,  role: main, track: vision, price: {in: 0.43, out: 0.87}}
-  - {id: google/gemma-4-26b-a4b-it, label: Gemma 4 26B,        org: Google,   open: true,  role: candidate, track: vision, price: {in: 0.13, out: 0.4}}
+  - {id: google/gemma-4-26b-a4b-it, label: Gemma 4 26B,        org: Google,   open: true,  role: main,      track: vision, price: {in: 0.13, out: 0.4}}
   - {id: deepseek-ai/deepseek-v4-flash-vision-exp, label: DeepSeek V4 Flash Vision (exp), org: DeepSeek, open: true, role: main, track: vision, price: {in: 0.44, out: 1.32}}
   - {id: deepseek-ai/DeepSeek-V4-Pro, label: DeepSeek V4 Pro,  org: DeepSeek, open: true,  role: main, track: text,   price: {in: 1.74, out: 3.48}}
   - {id: MiniMaxAI/MiniMax-M3,      label: MiniMax M3,         org: MiniMax,  open: true,  role: main, track: vision, price: {in: 0.3,  out: 1.2}}

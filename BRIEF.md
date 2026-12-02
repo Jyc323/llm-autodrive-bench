@@ -40,6 +40,12 @@ Local project folder: `/Users/jiayuli/Desktop/GMI/llm-autodrive-bench/` (this fi
 - Owner chose **both**: road scenarios S1/S2/S3/S5 use **lane-keeping assist** (model picks maneuver: follow_lane / turn_left / turn_right / go_straight / change_lane_*, speed, stop); **S1M** = S1 with manual steering as hard mode. Story: "DrivingBench tests whether LLMs can steer; we test whether they make the right driving decisions — and show what happens without assist."
 - Pilot gems for the video: Qwen read a 20 s old frame as "green" (realtime) and ran the red; GLM held 12% left steer through 8 s of thinking after the bend ended and hit a tree; Qwen drove past a pedestrian stepping out from a van saying "lane clear".
 
+## 0f. Pilot done (2026-12-02)
+- Pilot fixes along the way: turn-only lanes got no route hint (fixed: a hint per junction), starts on bends next to traffic, spawn retries, S2 pedestrian timing (v5: walker stops in the middle of the lane, reaches it 3 s before the car), destination distance always shown, overshoot end, red-light event log, wall-time cap 40 min/run, batch stops on a broken CARLA server.
+- S2 v5 discriminates: GPT-6 Luna stopped for the pedestrian (turn clock, 96); Qwen3.8-Flash and GLM-5.3-Flash hit it; all three hit it in realtime.
+- S1 assist: 97-98.5 in turn clock; realtime runs fail (GLM thought 28 s at 7.7 m/s: ran a red, missed the right turn).
+- Main plan: 289 runs (16 main models incl. Gemma 4), estimate ~$42 of the $80, expected 1-2 days of wall time.
+
 ## Limitation: we do not test low-level steering on roads (recorded 2026-12-01)
 Road scenarios S1/S2/S3/S5 use lane-keeping assist, so the leaderboard measures driving *decisions*, not whether an
 LLM can hold a lane with the steering wheel. Only S1M (manual, hard mode) touches that, on one route.
