@@ -6,7 +6,8 @@
 
 Categories
   grid      S2 seeds where some models stopped for the pedestrian and others hit it (3x3 grid material)
-  ped       each S2 pedestrian moment: the stop or the hit
+  ped       S2 runs that stopped for the pedestrian (vision track first: the text track gets exact distances)
+  pedhit    S2 runs that hit the pedestrian
   blind     realtime runs: the longest stretches a model drove "blind" while thinking (metres along the route)
   redlight  runs that went through a red light
   manual    crashes with manual steering (S1M, hard mode)
@@ -110,7 +111,7 @@ def find(top: int):
             s2[(out["seed"], out["clock"])].append(out)
             hit = next((c for c in cols if _is_ped(c)), None)
             if hit:
-                cats["ped"].append(clip("ped", run, out, hit["t"] - 7, hit["t"] + 3, "hit the pedestrian", said))
+                cats["pedhit"].append(clip("pedhit", run, out, hit["t"] - 7, hit["t"] + 3, "hit the pedestrian", said))
             elif out["finished"]:
                 t, how = ped_moment(ev)
                 if t is not None:
@@ -149,7 +150,8 @@ def find(top: int):
                                  "stopped": stopped, "hit": hit, "contrast": min(len(stopped), len(hit)),
                                  "command": f"python -m autodrive grid --scenario S2 --seed {seed} --clock {clock}"})
     order = {"grid": lambda c: -c["contrast"], "blind": lambda c: -c["metres"],
-             "ped": lambda c: (c["why"] != "stopped for the pedestrian", c["clock"] != "turn", -c["score"])}
+             "pedhit": lambda c: (c.get("track") == "text", c["clock"] != "turn", -c["score"]),
+             "ped": lambda c: (c["why"] != "stopped for the pedestrian", c.get("track") == "text", c["clock"] != "turn", -c["score"])}
     for k in cats:
         cats[k].sort(key=order.get(k, lambda c: c["score"]))
         if k != "grid":  # one moment per run (the best), so the list covers more models
@@ -167,10 +169,10 @@ def write(cats):
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "clips.json").write_text(json.dumps(cats, indent=2))
     lines = ["# Clip candidates", "", "Times are seconds in run.mp4 (= simulator time). Quotes are the model's own words.", ""]
-    titles = {"grid": "3x3 grid: same pedestrian, different outcomes", "ped": "Pedestrian moments",
+    titles = {"grid": "3x3 grid: same pedestrian, different outcomes", "ped": "Stopped for the pedestrian (camera models first)", "pedhit": "Hit the pedestrian",
               "blind": "Driving blind while thinking (realtime)", "redlight": "Red lights",
               "manual": "Manual steering crashes (S1M)", "rain": "Night rain crashes (S5)"}
-    for k in ("grid", "ped", "blind", "redlight", "manual", "rain"):
+    for k in ("grid", "ped", "pedhit", "blind", "redlight", "manual", "rain"):
         if not cats.get(k):
             continue
         lines += [f"## {titles[k]}", ""]

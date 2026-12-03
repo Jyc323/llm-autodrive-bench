@@ -103,17 +103,17 @@ def overlay(rgb, label, caption, t):
     d = ImageDraw.Draw(img, "RGBA")
     w, h = img.size
     s = h / 1080
-    big, small = _font(int(40 * s)), _font(int(30 * s))
-    d.rectangle([0, 0, w, int(70 * s)], fill=(0, 0, 0, 120))
+    big, small = _font(int(48 * s)), _font(int(40 * s))
+    d.rectangle([0, 0, w, int(80 * s)], fill=(0, 0, 0, 120))
     d.text((int(30 * s), int(14 * s)), f"{label}   t={t:5.1f}s", font=big, fill=(255, 255, 255, 255))
     if caption:
         import textwrap
 
-        lines = textwrap.wrap(caption, 70)[:3]
-        top = h - int((40 + 42 * len(lines)) * s)
-        d.rectangle([0, top - int(16 * s), w, h], fill=(0, 0, 0, 140))
+        lines = textwrap.wrap(caption, 62)[:3]
+        top = h - int((40 + 54 * len(lines)) * s)
+        d.rectangle([0, top - int(16 * s), w, h], fill=(0, 0, 0, 150))
         for i, ln in enumerate(lines):
-            d.text((int(40 * s), top + int(i * 42 * s)), ln, font=small, fill=(150, 220, 255, 255))
+            d.text((int(40 * s), top + int(i * 54 * s)), ln, font=small, fill=(150, 220, 255, 255))
     return np.array(img)
 
 
@@ -125,7 +125,7 @@ def _broken(tf) -> bool:
 
 
 def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: float, captions: bool, host, port,
-           cam_ahead=9.0, cam_across=7.0):
+           cam_ahead=9.0, cam_across=8.5):
     import imageio.v2 as imageio
 
     from autodrive.sim.carla_sim import _import_carla, _rgb
@@ -136,6 +136,7 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
     if not log:
         raise SystemExit(f"{run_dir.name} has no recorder_file in outcome.json")
     caps = captions_from_trace(run_dir) if captions else []
+    label = out["label"] + (" (text input)" if out.get("track") == "text" else "")
     client = carla.Client(host, port)
     client.set_timeout(120.0)
     size = (3840, 2160) if res >= 2160 else (1920, 1080)
@@ -209,6 +210,9 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
                     wl = walker.get_location()
                     focus = carla.Location(wl.x, wl.y, wl.z + 0.3)
                 tf = preset_transform(carla, preset, htf, i * DT, fixed, focus)
+                if preset == "crosswalk":
+                    if htf.location.distance(fixed) < 12.0 and smooth is not None:
+                        tf = smooth  # car is about to pass the camera: hold the framing, let it drive out of shot
                 if smooth is None or preset in ("hood", "crosswalk"):
                     smooth = tf
                 else:  # soften jitter of following cameras
@@ -226,7 +230,7 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
                 rgb = _rgb(img)
                 if captions:
                     said = [c for c in caps if c[0] <= t_sim]
-                    rgb = overlay(rgb, out["label"], said[-1][1] if said and t_sim - said[-1][0] < 8 else "", t_sim)
+                    rgb = overlay(rgb, label, said[-1][1] if said and t_sim - said[-1][0] < 8 else "", t_sim)
                 writer.append_data(rgb)
         finally:
             writer.close()
@@ -251,7 +255,7 @@ def main():
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2000)
     ap.add_argument("--cam-ahead", type=float, default=9.0, help="crosswalk: metres past the pedestrian, along the road")
-    ap.add_argument("--cam-across", type=float, default=7.0, help="crosswalk: metres to the left of the pedestrian")
+    ap.add_argument("--cam-across", type=float, default=8.5, help="crosswalk: metres to the left of the pedestrian")
     a = ap.parse_args()
     if a.clip:
         cat, idx = a.clip.split(":")
