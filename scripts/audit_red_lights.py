@@ -86,13 +86,13 @@ def main():
         for ev, v in zip(evs, vs):
             lines.append(f"| {f.parent.name} | {o['label']} | {o['scenario']} {o['clock']} | {ev['t']} | {ev['speed_mps']} | "
                          f"{v} | {o['score']} -> {new} |")
-        rows.append((f, o, kept, new))
+        rows.append((f, o, kept, new, vs))
     lines += ["", "Verdicts: " + ", ".join(f"{k} {n}" for k, n in sorted(verdicts.items())), ""]
 
     # main ranking before / after (turn clock, S1 S2 S3 S5, same rule as autodrive.leaderboard.main_table)
     allrows = [json.loads(f.read_text()) for f in sorted((RES / "runs").glob("*/outcome.json"))]
     allrows = [r for r in allrows if r.get("end_reason") not in ("api_error", "budget_cap")]
-    fixed = {o["run_id"]: new for _, o, _, new in rows if "run_id" in o}
+    fixed = {o["run_id"]: new for _, o, _, new, _ in rows if "run_id" in o}
     def table(score_of):
         cells = defaultdict(list)
         for r in allrows:
@@ -115,7 +115,9 @@ def main():
     (RES / "red_light_audit.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     if a.apply:
-        for f, o, kept, newscore in rows:
+        for f, o, kept, newscore, vs in rows:
+            for ev, v in zip(o["red_light_events"], vs):
+                ev["audit"] = v  # find_clips skips events audited as "stopped"
             o["red_lights_v1"], o["score_v1"] = o.get("red_lights", 0), o["score"]
             o["red_lights"], o["score"] = kept, newscore
             o["red_light_rule"] = "audited 2026-12-04 (scripts/audit_red_lights.py)"

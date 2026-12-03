@@ -7,11 +7,14 @@ set -euo pipefail
 MODE="${1:-direct}"
 ROOT="${2:-D:\\CARLA\\CARLA_0.9.16}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Over SSH, WSL often lacks the Windows folders in PATH: fall back to the full paths
+PS="$(command -v powershell.exe || echo /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe)"
+SCHTASKS="$(command -v schtasks.exe || echo /mnt/c/Windows/System32/schtasks.exe)"
 if [ "$MODE" = "task" ]; then
-  schtasks.exe /run /tn AutoDriveCarla
+  "$SCHTASKS" /run /tn AutoDriveCarla
 else
   WINSCRIPT="$(wslpath -w "$HERE/start_carla.ps1")"
-  powershell.exe -ExecutionPolicy Bypass -File "$WINSCRIPT" -CarlaRoot "$ROOT"
+  "$PS" -ExecutionPolicy Bypass -File "$WINSCRIPT" -CarlaRoot "$ROOT"
 fi
 echo -n "Waiting for CARLA on localhost:2000 "
 for i in $(seq 1 90); do

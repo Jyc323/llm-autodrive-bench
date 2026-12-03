@@ -168,7 +168,10 @@ def _restart_carla() -> bool:
 
     print("\nRestarting CARLA ...", flush=True)
     try:
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+        import shutil
+
+        ps = shutil.which("powershell.exe") or "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+        subprocess.run([ps, "-NoProfile", "-Command",
                         "Get-Process *Carla* -ErrorAction SilentlyContinue | Stop-Process -Force"],
                        timeout=60, check=False)
         _t.sleep(10)

@@ -130,6 +130,8 @@ def find(top: int):
                                                       said, t_quote=last_t + 0.5, metres=metres))
                     last_idx, last_t = idx, e["sim_t"]
         for rl in out.get("red_light_events") or []:
+            if rl.get("audit") == "stopped":  # old rule flagged a car that stopped before the line
+                continue
             cats["redlight"].append(clip("redlight", run, out, rl["t"] - 6, rl["t"] + 3,
                                          f"ran a red light at {rl['speed_mps']} m/s", said, t_quote=rl["t"]))
         if cols and out["scenario"] == "S1M":

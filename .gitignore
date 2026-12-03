@@ -5,6 +5,7 @@ __pycache__/
 .venv/
 venv/
 # big outputs stay on the server; share via Releases
+results/
 results/runs/*/frames/
 results/runs/*/run.mp4
 results/*.mp4
@@ -12,3 +13,4 @@ renders/
 *.log
 *.mp4
 carla_client/
+.DS_Store
