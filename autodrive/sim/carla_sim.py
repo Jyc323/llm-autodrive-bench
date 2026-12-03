@@ -207,16 +207,30 @@ class CarlaSim(Sim):
                 pass
         ids = [a.id for a in self.sensors + self.actors if a is not None]
         if ids:
-            self.client.apply_batch_sync([self.carla.command.DestroyActor(i) for i in ids], True)
+            cmds = [self.carla.command.DestroyActor(i) for i in ids]
+            try:
+                self.client.apply_batch_sync(cmds, True)
+            except RuntimeError:  # server busy or hung: fire-and-forget, don't take the whole batch down
+                try:
+                    self.client.apply_batch(cmds)
+                except Exception:
+                    pass
         self.sensors, self.actors = [], []
 
     def close(self):
-        self._destroy()
+        """Never raises: a hung server must not crash the batch while cleaning up (2026-12-02 crash)."""
+        try:
+            self._destroy()
+        except Exception:
+            pass
         if self.world is not None:
-            s = self.world.get_settings()
-            s.synchronous_mode = False
-            s.fixed_delta_seconds = None
-            self.world.apply_settings(s)
+            try:
+                s = self.world.get_settings()
+                s.synchronous_mode = False
+                s.fixed_delta_seconds = None
+                self.world.apply_settings(s)
+            except Exception:
+                pass
             try:
                 self.tm.set_synchronous_mode(False)
             except Exception:

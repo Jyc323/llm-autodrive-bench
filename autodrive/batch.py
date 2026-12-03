@@ -81,7 +81,7 @@ def done_keys() -> set:
     return keys
 
 
-def run_plan(path: str, dry_run=False, host="localhost", port=2000):
+def run_plan(path: str, dry_run=False, host="localhost", port=2000, restart_carla=False):
     from .__main__ import make_sim
     from .runner import Episode, RunConfig
 
@@ -103,7 +103,36 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
               f"(probe/pilot based; models without an estimate not counted). Left in budget: ${budget - ledger.spent():.2f}")
         return
     sims = {}
-    server_errors = 0
+    server_errors, restarts = 0, 0
+
+    def close_all():
+        for s_ in sims.values():
+            try:
+                s_.close()
+            except Exception:
+                pass
+        sims.clear()
+
+    def server_broken() -> bool:
+        """Called after a server-type error. Returns True if the batch should stop."""
+        nonlocal server_errors, restarts
+        server_errors += 1
+        close_all()
+        if server_errors < 2:
+            return False  # the next run reconnects with a fresh client
+        if restart_carla and restarts < 5 and _restart_carla():
+            restarts += 1
+            server_errors = 0
+            return False
+        print("\nThe CARLA server looks broken (repeated time-outs / map errors). Restart it "
+              "(end CarlaUE4 in Task Manager, start it again) and run this batch again: finished runs are skipped."
+              + ("" if restart_carla else " Tip: add --restart-carla to let the batch restart it by itself."))
+        return True
+
+    def is_server_error(e) -> bool:
+        m = str(e).lower()
+        return "time-out" in m or "failed to generate map" in m or "opendrive" in m or "connection" in m
+
     try:
         for mid, sc, seed, clock, track in todo:
             try:
@@ -111,33 +140,44 @@ def run_plan(path: str, dry_run=False, host="localhost", port=2000):
             except ledger.BudgetExceeded as e:
                 print(e)
                 break
-            if sc not in sims:
-                for s in sims.values():
-                    s.close()
-                sims = {sc: make_sim(plan.get("sim", "carla"), sc, host, port)}
-            cfg = RunConfig(scenario=sc, seed=seed, clock=clock, track=track, budget_usd=budget,
-                            max_cost_usd=float(plan.get("max_run_cost_usd", 1.5)))
             try:
+                if sc not in sims:
+                    close_all()
+                    sims[sc] = make_sim(plan.get("sim", "carla"), sc, host, port)
+                cfg = RunConfig(scenario=sc, seed=seed, clock=clock, track=track, budget_usd=budget,
+                                max_cost_usd=float(plan.get("max_run_cost_usd", 1.5)))
                 r = Episode(sims[sc], get_model(mid), cfg).run()
-            except RuntimeError as e:  # scenario could not be set up: report, skip the rest of this scenario
-                print(f"SKIP {mid} {sc} s{seed} {clock}: {e}")
-                msg = str(e).lower()
-                if "time-out" in msg or "failed to generate map" in msg or "opendrive" in msg:
-                    server_errors += 1
-                    if server_errors >= 2:
-                        print("\nThe CARLA server looks broken (repeated time-outs / map errors). Restart it "
-                              "(end CarlaUE4 in Task Manager, then scripts/start_carla_from_wsl.sh direct) and "
-                              "run this batch again: finished runs are skipped.")
-                        break
-                    for s_ in sims.values():  # reconnect once: a fresh client and world handle
-                        try:
-                            s_.close()
-                        except Exception:
-                            pass
-                    sims = {}
+            except (RuntimeError, SystemExit) as e:  # setup failed or the server is unwell
+                print(f"SKIP {mid} {sc} s{seed} {clock}: {e}", flush=True)
+                if is_server_error(e) and server_broken():
+                    break
                 continue
             server_errors = 0
-            print(f"{mid:<40} {sc} s{seed} {clock:<8} score {r['score']:6.1f}  {r['end_reason']:<14} ${r['cost_usd']:.3f}  total ${ledger.spent():.2f}")
+            print(f"{mid:<40} {sc} s{seed} {clock:<8} score {r['score']:6.1f}  {r['end_reason']:<14} "
+                  f"${r['cost_usd']:.3f}  total ${ledger.spent():.2f}", flush=True)
     finally:
-        for s in sims.values():
-            s.close()
+        close_all()
+
+
+def _restart_carla() -> bool:
+    """Kill and restart the Windows CARLA server from WSL (interop). Returns True when port 2000 answers."""
+    import subprocess
+    import time as _t
+
+    from .config import ROOT
+
+    print("\nRestarting CARLA ...", flush=True)
+    try:
+        subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                        "Get-Process *Carla* -ErrorAction SilentlyContinue | Stop-Process -Force"],
+                       timeout=60, check=False)
+        _t.sleep(10)
+        ok = subprocess.run(["bash", str(ROOT / "scripts" / "start_carla_from_wsl.sh"), "direct"],
+                            timeout=300, check=False).returncode == 0
+    except Exception as e:
+        print(f"Restart failed: {e}", flush=True)
+        return False
+    if ok:
+        _t.sleep(20)  # let the map finish loading
+        print("CARLA is back.", flush=True)
+    return ok

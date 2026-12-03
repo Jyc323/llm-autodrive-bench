@@ -64,6 +64,7 @@ def main(argv=None):
     b.add_argument("--dry-run", action="store_true")
     b.add_argument("--host", default="localhost")
     b.add_argument("--port", type=int, default=2000)
+    b.add_argument("--restart-carla", action="store_true", help="on a hung server, kill and restart CARLA (WSL + Windows)")
 
     sub.add_parser("leaderboard", help="aggregate results/runs into results/leaderboard.md and summary.csv")
 
@@ -84,7 +85,7 @@ def main(argv=None):
     elif a.cmd == "batch":
         from .batch import run_plan
 
-        run_plan(a.plan, dry_run=a.dry_run, host=a.host, port=a.port)
+        run_plan(a.plan, dry_run=a.dry_run, host=a.host, port=a.port, restart_carla=a.restart_carla)
     elif a.cmd == "leaderboard":
         from .leaderboard import build
 
