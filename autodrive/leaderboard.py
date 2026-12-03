@@ -8,6 +8,43 @@ from collections import defaultdict
 from .config import RESULTS
 
 
+CORE = ("S1", "S2", "S3", "S5")  # lane-keeping assist, turn clock: the main ranking
+
+
+def main_table(rows) -> list[str]:
+    """Main ranking: equal weight per core scenario (turn clock), only models that ran all of them.
+    Side columns: S2 under the realtime clock (smart vs fast), S1M (manual steering hard mode), cost."""
+    def cell(label, track, sc, clock):
+        rs = [r for r in rows if r["label"] == label and r["track"] == track and r["scenario"] == sc and r["clock"] == clock]
+        return (st.mean(r["score"] for r in rs), sum(r["finished"] for r in rs), len(rs)) if rs else None
+
+    out = []
+    for label, track, is_open in sorted({(r["label"], r["track"], r["open"]) for r in rows}):
+        core = [cell(label, track, sc, "turn") for sc in CORE]
+        if any(c is None for c in core):
+            continue
+        rs = [r for r in rows if r["label"] == label and r["track"] == track and r["clock"] == "turn" and r["scenario"] in CORE]
+        rt, m = cell(label, track, "S2", "realtime"), cell(label, track, "S1M", "turn")
+        out.append({"label": label, "track": track, "open": is_open, "score": st.mean(c[0] for c in core),
+                    "per": core, "rt": rt, "m": m, "cost": st.mean(r["cost_usd"] for r in rs), "runs": len(rs)})
+    if not out:
+        return []
+    out.sort(key=lambda t: -t["score"])
+    lines = ["## Main ranking", "",
+             "Lane-keeping assist, turn clock. Score = mean of S1 urban, S2 pedestrian, S3 red light, S5 night rain "
+             "(equal weight; each = mean over seeds). Cells: score (finished/runs).", "",
+             "| # | Model | Open | Track | Main | S1 | S2 | S3 | S5 | S2 realtime | S1M manual | $/run |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    fmt = lambda c: f"{c[0]:.0f} ({c[1]}/{c[2]})" if c else "-"  # noqa: E731
+    for i, t in enumerate(out, 1):
+        lines.append(f"| {i} | {t['label']} | {'yes' if t['open'] else 'no'} | {t['track']} | **{t['score']:.1f}** | "
+                     + " | ".join(fmt(c) for c in t["per"]) + f" | {fmt(t['rt'])} | {fmt(t['m'])} | {t['cost']:.3f} |")
+    lines.append("")
+    import json as _j
+    (RESULTS / "main_ranking.json").write_text(_j.dumps(out, indent=2, default=str))
+    return lines
+
+
 def build():
     rows = [json.loads(f.read_text()) for f in sorted((RESULTS / "runs").glob("*/outcome.json"))]
     rows = [r for r in rows if r.get("end_reason") not in ("api_error", "budget_cap")]
@@ -35,7 +72,10 @@ def build():
             "cost_run": st.mean(r["cost_usd"] for r in rs),
             "cost_finish": (sum(r["cost_usd"] for r in rs) / max(1, sum(r["finished"] for r in rs))) if any(r["finished"] for r in rs) else None,
         })
-    lines = ["# Leaderboard", "", "AutoDrive Score = route progress x infraction penalties (0-100). Mean over runs; sd = spread across seeds.", ""]
+    lines = ["# Leaderboard", ""]
+    lines += main_table(rows)
+    lines += ["## All runs by clock", "", "AutoDrive Score = route progress x infraction penalties (0-100). Mean over runs; sd = spread across seeds. "
+              "Mixes scenarios and run counts: use the main ranking above for comparisons.", ""]
     for clock in ("turn", "realtime"):
         part = sorted([t for t in table if t["clock"] == clock], key=lambda t: -t["score"])
         if not part:
