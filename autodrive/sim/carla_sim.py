@@ -133,6 +133,7 @@ class CarlaSim(Sim):
         self.cmd = CommandState()
         self.best_i = 0
         self.steer = 0.0
+        self.overshot = False  # must be reset: a stale True ended every following run at t=0 (2026-12-03)
         self.path, self.pending_turn, self.maneuver = [], None, "follow_lane"
         try:
             self.max_steer_deg = max(w.max_steer_angle for w in self.ego.get_physics_control().wheels) or 70.0

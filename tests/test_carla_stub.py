@@ -28,3 +28,17 @@ def test_carla_episode(tmp_path, scenario):
                     client=ScriptedClient(), out_dir=tmp_path / track).run()
         sim.close()
         assert r["turns"] > 0 and r["progress"] >= 0, r
+
+
+def test_episode_state_does_not_leak_between_runs():
+    """2026-12-03: a stale `overshot` flag ended every following run at t=0."""
+    from autodrive.sim.carla_sim import CarlaSim
+
+    sim = CarlaSim("S1")
+    sim.reset(0)
+    sim.overshot = True
+    sim.out.off_route_s = 99.0
+    assert sim.done()
+    sim.reset(1)
+    assert not sim.done()
+    sim.close()
