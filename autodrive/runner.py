@@ -136,6 +136,7 @@ class Episode:
                  control=self.sim.control,
                  system=messages[0]["content"], objective=messages[1]["content"])
         end, nudges, errors = "", 0, 0
+        ok_calls = 0
         wall0 = time.time()
         for turn in range(cfg.max_turns):
             if self.sim.done():
@@ -161,8 +162,10 @@ class Episode:
             self.pt += res.prompt_tokens
             self.ct += res.completion_tokens
             self.cost += res.cost_usd
-            # the world keeps moving while the model thinks
-            world_s = res.latency_s if cfg.clock == "realtime" else cfg.think_s
+            # the world keeps moving while the model thinks -- but not while the API is failing: an outage or
+            # timeout is infrastructure, not the model's thinking time (2026-12-02: a GMI slow spell turned 11
+            # realtime runs into 0-score "time_limit" runs after a single 3-6 minute failed call)
+            world_s = 0.0 if res.error else (res.latency_s if cfg.clock == "realtime" else cfg.think_s)
             if self.video:
                 self.video.thinking_from = self.sim.now()  # HUD: "thinking" while the world runs on
             self.sim.advance(world_s)
@@ -179,9 +182,10 @@ class Episode:
                 if errors >= 3:
                     end = "api_error"
                     break
-                time.sleep(2)
+                time.sleep(5 * errors)
                 continue
             errors = 0
+            ok_calls += 1
             msg = res.message
             messages.append(_clean_assistant(msg))
             calls = msg.get("tool_calls") or []
@@ -219,6 +223,8 @@ class Episode:
         if self.sim.done():
             end = out.end_reason or end
         out.end_reason = end
+        if ok_calls == 0 and end not in ("budget_cap",):
+            out.end_reason = "api_error"  # the model never answered: not a driving result
         final = copy.deepcopy(out.to_dict())  # frozen now: the coast below only feeds the video
         if self.video and end == "collision" and cfg.coast_after_crash_s > 0:
             self.video.note(reason="(crash)")

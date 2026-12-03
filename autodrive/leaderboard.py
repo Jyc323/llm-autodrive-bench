@@ -46,5 +46,18 @@ def build():
             lines.append(f"| {i} | {t['label']} | {'yes' if t['open'] else 'no'} | {t['track']} | {t['runs']} | {t['score']:.1f} | {t['sd']:.1f} | "
                          f"{t['finish']:.0%} | {t['collide']:.0%} | {t['cost_run']:.3f} | {cf} |")
         lines.append("")
+    # per scenario: mean score (finished/runs) for every model, both clocks
+    scen = sorted({(r["scenario"], r["clock"]) for r in rows})
+    lines += ["## By scenario", "", "Mean score (finished / runs).", "",
+              "| Model | Track | " + " | ".join(f"{s} {c}" for s, c in scen) + " |",
+              "|---|---|" + "---|" * len(scen)]
+    models = sorted({(r["label"], r["track"]) for r in rows})
+    for label, track in models:
+        cells = []
+        for sc, cl in scen:
+            rs = [r for r in rows if r["label"] == label and r["track"] == track and r["scenario"] == sc and r["clock"] == cl]
+            cells.append(f"{st.mean(r['score'] for r in rs):.0f} ({sum(r['finished'] for r in rs)}/{len(rs)})" if rs else "")
+        lines.append(f"| {label} | {track} | " + " | ".join(cells) + " |")
+    lines.append("")
     (RESULTS / "leaderboard.md").write_text("\n".join(lines))
     print("\n".join(lines))
