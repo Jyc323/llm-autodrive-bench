@@ -118,6 +118,7 @@ class Actor:
         Actor._next += 1
         self.tf = Transform(Location(tf.location.x, tf.location.y, tf.location.z), Rotation(yaw=tf.rotation.yaw))
         self.v, self.ctrl, self.cb, self.attrs = 0.0, VehicleControl(), None, bp.attrs
+        self.attributes = dict(bp.attrs)
 
     def get_transform(self):
         return self.tf
@@ -131,6 +132,9 @@ class Actor:
 
     def apply_control(self, c):
         self.ctrl = c
+
+    def set_transform(self, tf):
+        self.tf = tf
 
     def listen(self, cb):
         self.cb = cb
@@ -195,6 +199,12 @@ class Settings:
     synchronous_mode, fixed_delta_seconds = False, None
 
 
+class ActorList(list):
+    def filter(self, pat):
+        pre = pat.rstrip("*")
+        return ActorList(a for a in self if a.type_id.startswith(pre))
+
+
 class World:
     def __init__(self):
         self.map, self.t, self.frame, self.actors = Map(), 0.0, 0, []
@@ -223,7 +233,7 @@ class World:
     try_spawn_actor = spawn_actor
 
     def get_actors(self, ids=None):
-        return [a for a in self.actors if ids is None or a.id in ids]
+        return ActorList(a for a in self.actors if ids is None or a.id in ids)
 
     def get_traffic_lights_from_waypoint(self, wp, d):
         return []
@@ -239,7 +249,8 @@ class World:
             if a.parent is None:
                 a.step(dt)
         for a in self.actors:
-            if a.cb and a.type_id == "sensor.camera.rgb" and self.frame % 2 == 0:
+            every = 2 if a.attrs.get("sensor_tick") else 1  # like CARLA: sensor_tick 0 = every tick
+            if a.cb and a.type_id == "sensor.camera.rgb" and self.frame % every == 0:
                 a.cb(Image(int(a.attrs["image_size_x"]), int(a.attrs["image_size_y"]), self.frame, self.t))
         return self.frame
 
@@ -264,6 +275,15 @@ class Client:
     def start_recorder(self, f, b): pass
     def stop_recorder(self): pass
     def get_server_version(self): return "fake"
+    def set_replayer_time_factor(self, f): pass
+    def stop_replayer(self, keep): pass
+
+    def replay_file(self, name, start, duration, follow_id, replay_sensors=False):
+        bp = Blueprint("vehicle.tesla.model3"); bp.set_attribute("role_name", "hero")
+        hero = self.world.spawn_actor(bp, Transform(Location(0, 0, 0)))
+        hero.ctrl = VehicleControl(throttle=0.5)
+        self.world.spawn_actor(Blueprint("walker.pedestrian.0001"), Transform(Location(30, 4, 0)))
+        return "ok"
     def get_client_version(self): return "fake"
 
     def apply_batch_sync(self, cmds, tick=False):

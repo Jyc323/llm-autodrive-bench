@@ -38,7 +38,7 @@ class ModelSpec:
     id: str
     label: str
     org: str = ""
-    open: bool = False
+    open: bool | str = False  # True, False or "partial"
     role: str = "main"
     track: str = "vision"
     price_in: float = 0.0  # $ per 1M input tokens
@@ -60,7 +60,7 @@ def load_models(path: Path | None = None) -> dict[str, ModelSpec]:
             id=m["id"],
             label=m.get("label", m["id"]),
             org=m.get("org", ""),
-            open=bool(m.get("open", False)),
+            open=m.get("open", False) if m.get("open") == "partial" else bool(m.get("open", False)),
             role=m.get("role", "main"),
             track=m.get("track", "vision"),
             price_in=float(price.get("in", 0)),

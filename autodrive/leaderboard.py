@@ -19,7 +19,7 @@ def main_table(rows) -> list[str]:
         return (st.mean(r["score"] for r in rs), sum(r["finished"] for r in rs), len(rs)) if rs else None
 
     out = []
-    for label, track, is_open in sorted({(r["label"], r["track"], r["open"]) for r in rows}):
+    for label, track, is_open in sorted({(r["label"], r["track"], r["open"]) for r in rows}, key=lambda x: (x[0], x[1])):
         core = [cell(label, track, sc, "turn") for sc in CORE]
         if any(c is None for c in core):
             continue
@@ -37,7 +37,7 @@ def main_table(rows) -> list[str]:
              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     fmt = lambda c: f"{c[0]:.0f} ({c[1]}/{c[2]})" if c else "-"  # noqa: E731
     for i, t in enumerate(out, 1):
-        lines.append(f"| {i} | {t['label']} | {'yes' if t['open'] else 'no'} | {t['track']} | **{t['score']:.1f}** | "
+        lines.append(f"| {i} | {t['label']} | {_open_label(t['open'])} | {t['track']} | **{t['score']:.1f}** | "
                      + " | ".join(fmt(c) for c in t["per"]) + f" | {fmt(t['rt'])} | {fmt(t['m'])} | {t['cost']:.3f} |")
     lines.append("")
     import json as _j
@@ -45,8 +45,18 @@ def main_table(rows) -> list[str]:
     return lines
 
 
+def _open_label(v) -> str:
+    return "partial" if v == "partial" else ("yes" if v else "no")
+
+
 def build():
+    from .config import load_models
+
     rows = [json.loads(f.read_text()) for f in sorted((RESULTS / "runs").glob("*/outcome.json"))]
+    specs = load_models()
+    for r in rows:  # weights status from the current models.yaml (checked list), not the value saved at run time
+        if r.get("model") in specs:
+            r["open"] = specs[r["model"]].open
     rows = [r for r in rows if r.get("end_reason") not in ("api_error", "budget_cap")]
     if not rows:
         print("No finished runs yet.")
@@ -83,7 +93,7 @@ def build():
         lines += [f"## Clock: {clock}", "", "| # | Model | Open | Track | Runs | Score | sd | Finished | Collided | $/run | $/finish |", "|---|---|---|---|---|---|---|---|---|---|---|"]
         for i, t in enumerate(part, 1):
             cf = f"{t['cost_finish']:.3f}" if t["cost_finish"] is not None else "-"
-            lines.append(f"| {i} | {t['label']} | {'yes' if t['open'] else 'no'} | {t['track']} | {t['runs']} | {t['score']:.1f} | {t['sd']:.1f} | "
+            lines.append(f"| {i} | {t['label']} | {_open_label(t['open'])} | {t['track']} | {t['runs']} | {t['score']:.1f} | {t['sd']:.1f} | "
                          f"{t['finish']:.0%} | {t['collide']:.0%} | {t['cost_run']:.3f} | {cf} |")
         lines.append("")
     # per scenario: mean score (finished/runs) for every model, both clocks

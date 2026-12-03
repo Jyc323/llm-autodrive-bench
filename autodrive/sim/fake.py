@@ -137,6 +137,9 @@ class FakeSim(Sim):
     def outcome(self):
         return self.out
 
+    def debug_state(self) -> dict:
+        return {"route_idx": int(self.best_i), "route_len": len(self.route), "off_route_m": 0.0, "light": None, "pending_turn": None}
+
     def route_hint(self) -> str:
         i = self.best_i
         ahead = self.route[min(i + 40, len(self.route) - 1)] - np.array([self.x, self.y])
