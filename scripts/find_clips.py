@@ -30,6 +30,34 @@ def _is_ped(c) -> bool:
     return "walker" in o or "pedestrian" in o
 
 
+CROSS_IDX = 36  # S2: the pedestrian crosses ~36 m along the route (van at 32 m, crossing 4 m past it)
+PED_WORDS = ("pedestrian", "walker", "person", "someone", "people", "child")
+
+
+def _name(out) -> str:
+    return out["label"] + (" (text)" if out.get("track") == "text" else "")
+
+
+def ped_moment(ev):
+    """When the pedestrian moment happens in an S2 run without a hit. Returns (t, how)."""
+    for e in ev:  # runs from 2026-12-04 log the walker's trigger time
+        t = (e.get("debug") or {}).get("ped_t")
+        if t is not None:
+            return t + 2.0, "logged"
+    for e in ev:  # the model stops and says why
+        if e["kind"] != "tool":
+            continue
+        a = e.get("args") or {}
+        stopping = e["name"] == "stop_now" or (e["name"] == "set_motion" and float(a.get("speed_mps", 9) or 0) <= 0.5)
+        if stopping and any(w in str(a.get("reason", "")).lower() for w in PED_WORDS):
+            return e["sim_t"], "said"
+    for e in ev:  # otherwise: when the car gets within 12 m of the crossing
+        d = e.get("debug") or {}
+        if d.get("route_idx", 0) >= CROSS_IDX - 12:
+            return e["sim_t"], "near"
+    return None, None
+
+
 def load(run: Path):
     out = json.loads((run / "outcome.json").read_text())
     events = [json.loads(line) for line in (run / "trace.jsonl").read_text().splitlines() if line.strip()]
@@ -84,9 +112,10 @@ def find(top: int):
             if hit:
                 cats["ped"].append(clip("ped", run, out, hit["t"] - 7, hit["t"] + 3, "hit the pedestrian", said))
             elif out["finished"]:
-                stop = next((e for e in ev if e["kind"] == "tool" and e["name"] == "stop_now"), None)
-                t = stop["sim_t"] if stop else out["sim_time_s"] / 2
-                cats["ped"].append(clip("ped", run, out, t - 5, t + 8, "stopped for the pedestrian", said, t_quote=t))
+                t, how = ped_moment(ev)
+                if t is not None:
+                    why = "stopped for the pedestrian" + ("" if how in ("said", "logged") else " (never mentioned it)")
+                    cats["ped"].append(clip("ped", run, out, t - 5, t + 8, why, said, t_quote=t, how=how))
         # blind driving while thinking (realtime)
         if out["clock"] == "realtime":
             last_idx, last_t = None, None
@@ -111,14 +140,14 @@ def find(top: int):
             cats["rain"].append(clip("rain", run, out, c["t"] - 6, c["t"] + 3, f"night rain: hit {c['other']}", said))
     # grid candidates: same seed and clock, mixed outcome
     for (seed, clock), outs in s2.items():
-        stopped = [o["label"] for o in outs if o["finished"]]
-        hit = [o["label"] for o in outs if any(_is_ped(c) for c in o.get("collisions") or [])]
+        stopped = [_name(o) for o in outs if o["finished"]]
+        hit = [_name(o) for o in outs if any(_is_ped(c) for c in o.get("collisions") or [])]
         if stopped and hit:
             cats["grid"].append({"category": "grid", "scenario": "S2", "seed": seed, "clock": clock,
                                  "stopped": stopped, "hit": hit, "contrast": min(len(stopped), len(hit)),
                                  "command": f"python -m autodrive grid --scenario S2 --seed {seed} --clock {clock}"})
     order = {"grid": lambda c: -c["contrast"], "blind": lambda c: -c["metres"],
-             "ped": lambda c: (c["why"] != "stopped for the pedestrian", -c["score"])}
+             "ped": lambda c: (c["why"] != "stopped for the pedestrian", c["clock"] != "turn", -c["score"])}
     for k in cats:
         cats[k].sort(key=order.get(k, lambda c: c["score"]))
         if k != "grid":  # one moment per run (the best), so the list covers more models
@@ -147,7 +176,7 @@ def write(cats):
             if k == "grid":
                 lines.append(f"- S2 seed {c['seed']} {c['clock']}: stopped {', '.join(c['stopped'])} | hit {', '.join(c['hit'])}  \n  `{c['command']}`")
             else:
-                lines.append(f"- **{c['model']}** {c['scenario']} s{c['seed']} {c['clock']} ({c['why']}), "
+                lines.append(f"- **{c['model']}{' (text)' if c.get('track') == 'text' else ''}** {c['scenario']} s{c['seed']} {c['clock']} ({c['why']}), "
                              f"{c['start_s']}-{c['end_s']} s, score {c['score']}  \n  > {c['quote']}  \n  "
                              f"`{c['run_id']}`" + (f"  replay: `{c['recorder_file']}`" if c.get("recorder_file") else ""))
         lines.append("")

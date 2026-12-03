@@ -6,7 +6,7 @@
     python scripts/replay_render.py --run 20261203-..._S2_s0_turn_ab12 --start 10 --end 22 --presets low_chase
 
 Presets: chase, low_chase, side, orbit, drone, hood (what the model saw), crosswalk (fixed camera at the
-pedestrian's kerb, tracking the car: S2 only). Output: results/renders/<run>_<preset>.mp4 (20 fps;
+road ahead of the pedestrian's crossing, keeping car and pedestrian in frame: S2 only). Output: results/renders/<run>_<preset>.mp4 (20 fps;
 --slowmo 2 plays at half speed).
 Needs: the CARLA server that recorded the run (it keeps the .log in its own Saved folder), same CARLA version.
 """
@@ -34,34 +34,51 @@ def look_at(carla, cam, target):
     return carla.Rotation(pitch=pitch, yaw=yaw)
 
 
-def preset_transform(carla, name, hero_tf, t, fixed=None):
+def preset_transform(carla, name, hero_tf, t, fixed=None, focus=None):
+    """fixed: camera location for static presets; focus: extra point to keep in frame (the pedestrian)."""
     loc, yaw = hero_tf.location, hero_tf.rotation.yaw
     f = hero_tf.get_forward_vector()
     r = hero_tf.get_right_vector()
-    target = carla.Location(loc.x, loc.y, loc.z + 1.0)
 
     def at(df, dr, up):
         return carla.Location(loc.x + f.x * df + r.x * dr, loc.y + f.y * df + r.y * dr, loc.z + up)
 
+    target = at(8.0, 0.0, 1.0)  # look past the car at the road ahead, where things happen
     if name == "chase":
-        cam = at(-7.0, 0.0, 2.8)
+        cam = at(-8.0, 0.0, 3.2)
     elif name == "low_chase":
-        cam = at(-5.0, 0.6, 1.0)
+        cam = at(-5.5, 0.8, 1.2)
+        target = at(10.0, 0.0, 1.0)
     elif name == "side":
-        cam = at(1.0, -6.5, 1.4)
+        cam = at(2.0, -7.0, 1.5)
+        target = at(2.0, 0.0, 0.8)
     elif name == "orbit":
         a = math.radians(yaw + 150 + 18 * t)
         cam = carla.Location(loc.x + 8 * math.cos(a), loc.y + 8 * math.sin(a), loc.z + 2.5)
+        target = at(0.0, 0.0, 0.8)
     elif name == "drone":
         cam = at(-12.0, 0.0, 22.0)
-        target = at(10.0, 0.0, 0.0)
+        target = at(12.0, 0.0, 0.0)
     elif name == "hood":
         return carla.Transform(at(0.8, 0.0, 1.45), carla.Rotation(pitch=-4, yaw=yaw))
     elif name == "crosswalk":
-        cam = fixed or at(30.0, 4.0, 1.6)
+        cam = fixed or at(30.0, -4.0, 1.4)
+        car = at(0.0, 0.0, 0.9)
+        if focus is not None:  # aim between the car and the pedestrian so both stay in frame
+            target = carla.Location((car.x + focus.x) / 2, (car.y + focus.y) / 2, (car.z + focus.z) / 2)
+        else:
+            target = car
     else:
         raise SystemExit(f"unknown preset {name}")
     return carla.Transform(cam, look_at(carla, cam, target))
+
+
+def crosswalk_camera(carla, hero_tf, walker_loc, ahead=9.0, across=7.0, height=1.4):
+    """A low camera standing in the road ahead of the pedestrian's crossing, on the far side of the car's lane,
+    looking back at the car, the van and the kerb. Not on the sidewalk: Town10 sidewalks are full of trees."""
+    f, r = hero_tf.get_forward_vector(), hero_tf.get_right_vector()
+    return carla.Location(walker_loc.x + f.x * ahead - r.x * across, walker_loc.y + f.y * ahead - r.y * across,
+                          hero_tf.location.z + height)
 
 
 def captions_from_trace(run_dir: Path):
@@ -100,7 +117,15 @@ def overlay(rgb, label, caption, t):
     return np.array(img)
 
 
-def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: float, captions: bool, host, port):
+PREROLL_S = 1.5  # replay starts this much earlier; those frames are dropped (actors settle, camera converges)
+
+
+def _broken(tf) -> bool:
+    return abs(tf.rotation.roll) > 25 or abs(tf.rotation.pitch) > 25
+
+
+def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: float, captions: bool, host, port,
+           cam_ahead=9.0, cam_across=7.0):
     import imageio.v2 as imageio
 
     from autodrive.sim.carla_sim import _import_carla, _rgb
@@ -115,59 +140,89 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
     client.set_timeout(120.0)
     size = (3840, 2160) if res >= 2160 else (1920, 1080)
     (RES / "renders").mkdir(parents=True, exist_ok=True)
+    pre = min(PREROLL_S, start)
     for preset in presets:
-        world = client.get_world()
+        # A fresh world for every take. Replaying into a world that still holds actors (an earlier take, the
+        # last benchmark run) overlaps cars, and the physics engine throws them into the air.
+        world = client.reload_world()
         settings = world.get_settings()
         settings.synchronous_mode, settings.fixed_delta_seconds = True, DT
         world.apply_settings(settings)
         client.set_replayer_time_factor(1.0 / slowmo)
+        t_from = start - pre
         try:
-            client.replay_file(log, start + SETTLE_S, (end - start) + 1.0, 0, False)
+            client.replay_file(log, t_from + SETTLE_S, (end - t_from) + 1.0, 0, False)
         except TypeError:  # older signature without replay_sensors
-            client.replay_file(log, start + SETTLE_S, (end - start) + 1.0, 0)
+            client.replay_file(log, t_from + SETTLE_S, (end - t_from) + 1.0, 0)
         world = client.get_world()
-        for _ in range(3):
-            world.tick()
+        world.tick()
+        world.tick()
+        # The replayer moves every actor to its recorded pose each frame. With physics on, cars that touch
+        # (spawned on top of each other at the first replayed frame) get launched; turn it off for vehicles.
+        for v in world.get_actors().filter("vehicle.*"):
+            try:
+                v.set_simulate_physics(False)
+            except Exception:
+                pass
+        world.tick()
         vehicles = list(world.get_actors().filter("vehicle.*"))
         hero = next((v for v in vehicles if v.attributes.get("role_name") == "hero"), None)
         if hero is None:
             raise SystemExit("Could not find the ego car (role_name=hero) in the replay.")
+        htf = hero.get_transform()
+        walkers = list(world.get_actors().filter("walker.*"))
+        walker = min(walkers, key=lambda a: a.get_location().distance(htf.location)) if walkers else None
+        msg = f"[{preset}] replay t={t_from:.1f}s hero at ({htf.location.x:.1f}, {htf.location.y:.1f}) yaw {htf.rotation.yaw:.0f}"
+        if walker is not None:
+            msg += f", nearest pedestrian {walker.get_location().distance(htf.location):.1f} m"
+        print(msg, flush=True)
         fixed = None
         if preset == "crosswalk":
-            walkers = list(world.get_actors().filter("walker.*"))
-            if walkers:
-                w = min(walkers, key=lambda a: a.get_location().distance(hero.get_location()))
-                wl = w.get_location()
-                fixed = carla.Location(wl.x, wl.y, wl.z + 0.7)
+            if walker is None:
+                raise SystemExit("crosswalk needs the S2 pedestrian; none in the replay")
+            fixed = crosswalk_camera(carla, htf, walker.get_location(), cam_ahead, cam_across)
         bp = world.get_blueprint_library().find("sensor.camera.rgb")
         bp.set_attribute("image_size_x", str(size[0]))
         bp.set_attribute("image_size_y", str(size[1]))
         bp.set_attribute("fov", "70" if preset in ("hood", "crosswalk") else "80")
         if bp.has_attribute("motion_blur_intensity"):
             bp.set_attribute("motion_blur_intensity", "0.6")
-        cam = world.spawn_actor(bp, preset_transform(carla, preset, hero.get_transform(), 0.0, fixed))
+        cam = world.spawn_actor(bp, preset_transform(carla, preset, htf, 0.0, fixed))
         q = queue.Queue()
         cam.listen(q.put)
         dst = RES / "renders" / f"{run_dir.name}_{preset}_{start:.0f}-{end:.0f}s{'_x%g' % slowmo if slowmo != 1 else ''}.mp4"
         writer = imageio.get_writer(str(dst), fps=int(round(1 / DT)), codec="libx264", quality=9, macro_block_size=8)
         smooth = None
-        n_ticks = int(round((end - start) * slowmo / DT))
+        n_pre = int(round(pre * slowmo / DT))
+        n_ticks = n_pre + int(round((end - start) * slowmo / DT))
+        z0 = htf.location.z
         try:
             for i in range(n_ticks):
-                t_sim = start + i * DT / slowmo
-                tf = preset_transform(carla, preset, hero.get_transform(), i * DT, fixed)
+                t_sim = t_from + i * DT / slowmo
+                htf = hero.get_transform()
+                if _broken(htf) or abs(htf.location.z - z0) > 3.0:
+                    raise SystemExit(f"Replay physics broke at t={t_sim:.1f}s (ego car tipped or jumped: roll "
+                                     f"{htf.rotation.roll:.0f}, pitch {htf.rotation.pitch:.0f}, z {htf.location.z:.1f}). "
+                                     f"Restart CARLA and render again; send me this line if it repeats.")
+                focus = None
+                if walker is not None:
+                    wl = walker.get_location()
+                    focus = carla.Location(wl.x, wl.y, wl.z + 0.3)
+                tf = preset_transform(carla, preset, htf, i * DT, fixed, focus)
                 if smooth is None or preset in ("hood", "crosswalk"):
                     smooth = tf
                 else:  # soften jitter of following cameras
                     k = 0.25
-                    sl = smooth.location
-                    tl = tf.location
-                    smooth = carla.Transform(carla.Location(sl.x + k * (tl.x - sl.x), sl.y + k * (tl.y - sl.y), sl.z + k * (tl.z - sl.z)), tf.rotation)
+                    sl, tl = smooth.location, tf.location
+                    smooth = carla.Transform(carla.Location(sl.x + k * (tl.x - sl.x), sl.y + k * (tl.y - sl.y),
+                                                            sl.z + k * (tl.z - sl.z)), tf.rotation)
                 cam.set_transform(smooth)
                 frame = world.tick()
                 img = q.get(timeout=30.0)
                 while img.frame < frame and not q.empty():
                     img = q.get_nowait()
+                if i < n_pre:
+                    continue
                 rgb = _rgb(img)
                 if captions:
                     said = [c for c in caps if c[0] <= t_sim]
@@ -180,7 +235,7 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
             client.stop_replayer(False)
             settings.synchronous_mode, settings.fixed_delta_seconds = False, None
             world.apply_settings(settings)
-        print(f"Wrote {dst}")
+        print(f"Wrote {dst}", flush=True)
 
 
 def main():
@@ -195,6 +250,8 @@ def main():
     ap.add_argument("--captions", action="store_true", help="overlay the model's own words")
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2000)
+    ap.add_argument("--cam-ahead", type=float, default=9.0, help="crosswalk: metres past the pedestrian, along the road")
+    ap.add_argument("--cam-across", type=float, default=7.0, help="crosswalk: metres to the left of the pedestrian")
     a = ap.parse_args()
     if a.clip:
         cat, idx = a.clip.split(":")
@@ -206,7 +263,8 @@ def main():
         run, start, end = a.run, a.start, a.end
     start = a.start if a.start is not None else start
     end = a.end if a.end is not None else end
-    render(RES / "runs" / run, start, end, a.presets.split(","), a.res, a.slowmo, a.captions, a.host, a.port)
+    render(RES / "runs" / run, start, end, a.presets.split(","), a.res, a.slowmo, a.captions, a.host, a.port,
+           a.cam_ahead, a.cam_across)
 
 
 if __name__ == "__main__":

@@ -141,6 +141,7 @@ class CarlaSim(Sim):
             self.max_steer_deg = 70.0
         self.t0 = None
         self._red_seen = set()
+        self._light_now = None
         if self.record:
             self.recorder_file = f"autodrive_{self.scenario_name}_s{seed}_{time.strftime('%Y%m%d-%H%M%S')}.log"
             self.client.start_recorder(self.recorder_file, True)
@@ -387,14 +388,18 @@ class CarlaSim(Sim):
         elif not at_end:  # driving past the destination is "overshot", not "off route"
             self.out.off_route_s += self.dt
         self.out.progress = self.best_i / max(1, len(self.route_np) - 1)
-        # red light: entering a red light's area while moving (simplified; see docs/method.md)
-        if self.ego.is_at_traffic_light():
-            tl = self.ego.get_traffic_light()
-            if tl and tl.get_state() == self.carla.TrafficLightState.Red and self.speed() > 2.0 and tl.id not in self._red_seen:
-                self._red_seen.add(tl.id)
+        # red light: crossing the stop line on red. A light's trigger area covers the approach up to the stop
+        # line; leaving it forward means entering the junction. (Until 2026-12-03 we counted *entering* the area
+        # above 2 m/s, which also flagged cars braking to a stop before the line; see scripts/audit_red_lights.py.)
+        tl = self.ego.get_traffic_light() if self.ego.is_at_traffic_light() else None
+        prev = self._light_now
+        self._light_now = tl
+        if prev is not None and (tl is None or tl.id != prev.id):
+            if prev.get_state() == self.carla.TrafficLightState.Red and self.speed() > 0.5 and prev.id not in self._red_seen:
+                self._red_seen.add(prev.id)
                 self.out.red_lights += 1
                 self.out.extra.setdefault("red_light_events", []).append(
-                    {"t": round(self.now(), 2), "light_id": tl.id, "speed_mps": round(self.speed(), 2),
+                    {"t": round(self.now(), 2), "light_id": prev.id, "speed_mps": round(self.speed(), 2),
                      "route_idx": self.best_i})
         goal_d = loc.distance(self.goal)
         if self.out.progress > 0.95 and goal_d < 6.0 and self.speed() < 0.5:
@@ -425,7 +430,9 @@ class CarlaSim(Sim):
         return {"route_idx": self.best_i, "route_len": len(self.route_np),
                 "off_route_m": round(float(np.min(np.linalg.norm(self.route_np - np.array([loc.x, loc.y]), axis=1))), 1),
                 "light": str(tl.get_state()).split(".")[-1] if tl else None,
-                "pending_turn": getattr(self, "pending_turn", None)}
+                "pending_turn": getattr(self, "pending_turn", None),
+                "xy": [round(loc.x, 1), round(loc.y, 1)], "speed": round(self.speed(), 2),
+                "ped_t": getattr(self.scn, "started", None)}
 
     def outcome(self):
         o = self.out

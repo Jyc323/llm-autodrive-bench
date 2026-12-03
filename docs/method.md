@@ -42,7 +42,7 @@ Both are deterministic given the seed and the recorded latencies.
 ## Scoring
 AutoDrive Score = 100 x route progress x penalties. Penalties follow the CARLA Leaderboard:
 pedestrian collision 0.50, vehicle 0.60, static 0.65, red light 0.70; plus 0.95 per solid-line lane invasion (ours).
-Red lights are counted when the car is inside a red light's area at more than 2 m/s (simplified).
+Red lights are counted when the car crosses the stop line on red (leaves the light's trigger area forward while it is red). Runs before 2026-12-04 used a looser rule (entering the area above 2 m/s), which also flagged cars braking to a stop; `scripts/audit_red_lights.py` re-checks those runs from their traces.
 A run ends at the destination (stopped within 6 m), at the first collision, or at a time / turn / cost limit.
 
 ## Limitation: we do not test low-level steering on roads (recorded 2026-12-01)

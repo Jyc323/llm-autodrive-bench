@@ -145,11 +145,14 @@ class Actor:
     def destroy(self):
         self.world.actors = [a for a in self.world.actors if a is not self]
 
+    def set_simulate_physics(self, b):
+        self.physics = b
+
     def is_at_traffic_light(self):
-        return False
+        return getattr(self, "_tl", None) is not None
 
     def get_traffic_light(self):
-        return None
+        return getattr(self, "_tl", None)
 
     def get_speed_limit(self):
         return 30.0
@@ -270,6 +273,9 @@ class Client:
     def set_timeout(self, t): pass
     def get_world(self): return self.world
     def load_world(self, name): return self.world
+    def reload_world(self, reset_settings=True):
+        self.world.actors = []
+        return self.world
     def get_available_maps(self): return ["/Game/Carla/Maps/Town10HD_Opt"]
     def get_trafficmanager(self, port): return TrafficManager()
     def start_recorder(self, f, b): pass
