@@ -29,6 +29,11 @@ Why: in the pilot every model crashed within 30-40 m of S1 with manual steering.
 open-loop steering cannot hold a lane at town speed, and models misjudged scale (15-20% wheel for a "gentle
 bend" is a tight turn at 7 m/s). The leaderboard would only have ranked who crashed later.
 
+Provider workaround: some backends reject a history in which the same tool call repeats in consecutive rounds
+(Qwen3.6-Plus on GMI: HTTP 400 "Repetitive tool calls detected", hit on S5 while observing at a red light). Only
+after that error, for that run only, runs of identical rounds are collapsed to the last one plus a short note. The
+trace records it as a "workaround" event; all other runs keep the full policy above.
+
 ## Clocks
 - **turn**: the world waits while the model thinks; every model turn costs a fixed 1.0 s of simulator time (a human-like reaction time).
 - **realtime**: every model turn costs its measured latency in simulator time while the last command keeps running.

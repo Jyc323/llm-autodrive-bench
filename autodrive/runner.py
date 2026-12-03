@@ -67,6 +67,39 @@ def _trim_images(messages: list, keep: int) -> list:
     return out
 
 
+def _collapse_repeats(messages: list) -> list:
+    """Provider workaround (used only after its 400): some backends (Qwen3.6-Plus on GMI) reject a history with
+    the same tool call repeated in consecutive rounds, e.g. observe() while waiting at a red light. Keep the last
+    round of each run of identical rounds and replace the earlier ones with one short note."""
+    rounds, head, i = [], [], 0
+    while i < len(messages) and not (messages[i]["role"] == "assistant" and messages[i].get("tool_calls")):
+        head.append(messages[i])
+        i += 1
+    while i < len(messages):
+        r = [messages[i]]
+        i += 1
+        while i < len(messages) and not (messages[i]["role"] == "assistant"):
+            r.append(messages[i])
+            i += 1
+        rounds.append(r)
+    out, dropped = list(head), 0
+
+    def sig(r):
+        tc = r[0].get("tool_calls") or []
+        return tuple((c["function"]["name"], c["function"].get("arguments") or "{}") for c in tc)
+
+    for k, r in enumerate(rounds):
+        nxt = rounds[k + 1] if k + 1 < len(rounds) else None
+        if nxt is not None and sig(r) and sig(r) == sig(nxt):
+            dropped += 1
+            continue
+        if dropped:
+            out.append({"role": "user", "content": f"[{dropped} earlier identical {sig(r)[0][0]} call(s) omitted]"})
+            dropped = 0
+        out.extend(r)
+    return out
+
+
 def _clean_assistant(msg: dict) -> dict:
     out = {"role": "assistant", "content": msg.get("content") or ""}
     if msg.get("tool_calls"):
@@ -89,6 +122,7 @@ class Episode:
         self.cost = 0.0
         self.calls = self.pt = self.ct = 0
         self.video = None
+        self.collapse_repeats = False
 
     def log(self, kind: str, **data):
         self.trace.write(json.dumps({"kind": kind, "sim_t": round(self.sim.now(), 3), "wall": time.time(), **data}) + "\n")
@@ -157,7 +191,14 @@ class Episode:
                 end = "budget_cap"
                 self.log("budget", error=str(e))
                 break
-            res: ChatResult = self.client.chat(self.spec, _trim_images(messages, cfg.keep_images), tools)
+            hist = _trim_images(messages, cfg.keep_images)
+            if self.collapse_repeats:
+                hist = _collapse_repeats(hist)
+            res: ChatResult = self.client.chat(self.spec, hist, tools)
+            if res.error and "repetitive tool calls" in res.error.lower() and not self.collapse_repeats:
+                self.collapse_repeats = True  # provider-specific workaround, logged in the trace
+                self.log("workaround", name="collapse_repeats", error=res.error[:200])
+                res = self.client.chat(self.spec, _collapse_repeats(hist), tools)
             self.calls += 1
             self.pt += res.prompt_tokens
             self.ct += res.completion_tokens
