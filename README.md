@@ -22,9 +22,11 @@ every model through one API ([GMI Cloud](https://gmicloud.ai)) with the same pro
 ## Why do this?
 
 Big chat models can now look at a picture, reason about it and call tools. Robotics and self-driving teams are
-asking whether that general "common sense" can help a car. DrivingBench tested four models on a real car in a
-parking lot, driving around cones. We wanted the road version: traffic lights, pedestrians, junctions, night and
-rain. We also wanted to test many more models, open and closed, side by side and for cents per run.
+asking whether that general "common sense" can help a car. [DrivingBench](https://drivingbench.com) answers this
+on a real car: general-purpose models (and fine-tuned driving models) steer a Tesla around a cone course in a
+parking lot, with a safety driver on board. We wanted the road version: traffic lights, pedestrians, junctions,
+night and rain, and the cost of thinking time. We also wanted to test many more models, open and closed, side by
+side and for cents per run.
 
 This is **not** a self-driving stack. Real autonomous cars run dedicated perception and planning at 10-100 Hz.
 The question here is narrower and, we think, interesting: **if you hand a general-purpose model the controls, what
@@ -193,6 +195,16 @@ Benchmarks are software, and software has bugs. These are the ones that would ha
 - **API errors.** When a provider call failed, the simulated world used to keep moving. Now it doesn't, and runs with
   no successful call are discarded.
 - **Mislabelled open weights.** Kimi K3 and Hunyuan 4 were first marked as closed. Both have released weights. -->
+
+## Related work
+- **[DrivingBench](https://drivingbench.com)** ([code](https://github.com/aditya-ramabadran/drivingbench_harness_v1)).
+  Models drive a real Tesla Model 3 around an unseen cone course with a person in the driver's seat. General VLMs
+  drive through tool calls, the same `observe` / `set_motion` / `stop_now` interface we use; v2 also tests
+  fine-tuned vision-language-action models and a human baseline. It measures low-speed control on a real car. We
+  measure driving decisions on roads in simulation (pedestrians, red lights, night rain, thinking time), with
+  lane-keeping assist, for more models and with the cost of each run.
+- **[CARLA Leaderboard](https://leaderboard.carla.org)**. Our score (route completion × infraction penalties) follows
+  its driving score. Its entries are dedicated driving stacks, not general-purpose chat models.
 
 ## Limits
 - 3 seeds per cell (calibration models: 1). Differences of a few points are noise.
