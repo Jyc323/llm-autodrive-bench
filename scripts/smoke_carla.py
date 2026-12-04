@@ -1,7 +1,7 @@
-"""Phase 0 smoke test: connect, load the map, spawn a car, drive 5 s, save both camera views.
+"""Smoke test: connect, load the map, spawn a car, drive 5 s, save both camera views.
 
     python scripts/smoke_carla.py [--map Town10HD_Opt]
-Writes results/smoke_front.png and results/smoke_chase.png and prints versions and timings.
+Writes results/smoke_front.jpg and results/smoke_chase.png and prints versions and timings.
 """
 
 import argparse

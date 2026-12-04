@@ -1,4 +1,4 @@
-# Start the CARLA server on Windows (run in PowerShell on the 5090 machine).
+# Start the CARLA server on Windows (run in PowerShell on the machine with the GPU).
 #   powershell -ExecutionPolicy Bypass -File scripts\start_carla.ps1 [-CarlaRoot D:\CARLA\CARLA_0.9.16] [-Window]
 param(
   [string]$CarlaRoot = "D:\CARLA\CARLA_0.9.16",

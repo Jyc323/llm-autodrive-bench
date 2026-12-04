@@ -1,5 +1,4 @@
-# The carla package is installed separately from the CARLA 1.0 package's own wheel
-# (PyPI stops at 0.9.16): see scripts/install_carla_client.sh
+# The CARLA client (carla==0.9.16) is installed by scripts/install_carla_client.sh (needs Python 3.10-3.12).
 openai>=1.40
 pyyaml>=6
 numpy>=1.24

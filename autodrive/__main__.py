@@ -42,7 +42,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="autodrive")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("probe", help="phase-0 model probe (no simulator needed)")
+    p = sub.add_parser("probe", help="probe which models support tools and vision (no simulator needed)")
     p.add_argument("--only", default="")
     p.add_argument("--workers", type=int, default=4)
 

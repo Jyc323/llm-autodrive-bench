@@ -25,6 +25,17 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 RES = ROOT / "results"
 PRE, POST = 4.5, 1.5
+# Who makes each model: shown next to the name, because "Gemini 3.8 Flash" and "Qwen3.8-Flash" read alike
+MAKER = [("Gemini", "Google"), ("Gemma", "Google"), ("GPT", "OpenAI"), ("Qwen", "Alibaba"), ("GLM", "Z.ai"),
+         ("Kimi", "Moonshot"), ("MiniMax", ""), ("MiMo", "Xiaomi"), ("Hunyuan", "Tencent"), ("Grok", "xAI"),
+         ("DeepSeek", "")]
+
+
+def with_maker(label: str) -> str:
+    for key, maker in MAKER:
+        if label.startswith(key):
+            return f"{maker} {label}" if maker else label
+    return label
 
 GREEN, RED = "0x5CFF8A", "0xFF5C5C"
 # (scenario title, run-folder regex, which moment, verdict, colour); first matching run is used
@@ -102,7 +113,7 @@ def main():
             cells.append(None)
             continue
         start, end = max(0.0, t - PRE), t + POST
-        name = out["label"] + (" (text)" if out.get("track") == "text" else "")
+        name = with_maker(out["label"]) + (" (text)" if out.get("track") == "text" else "")
         print(f"== {title}: {name}  {run.name}  moment {t:.1f}s -> {start:.1f}-{end:.1f}s", flush=True)
         x = f"_x{a.slowmo:g}" if a.slowmo != 1 else ""
         dst = RES / "renders" / f"{run.name}_chase_{start:.0f}-{end:.0f}s{x}.mp4"
@@ -128,7 +139,7 @@ def main():
         filt.append(
             f"[{i}:v]scale=640:360,setsar=1,"
             f"drawbox=x=0:y=0:w=640:h=34:color=black@0.55:t=fill,"
-            f"drawtext=text='{lab}':x=10:y=7:fontsize=20:fontcolor=white,"
+            f"drawtext=text='{lab}':x=10:y=7:fontsize=19:fontcolor=white,"
             f"drawbox=x=0:y=296:w=640:h=60:color=black@0.6:t=fill:enable='gte(t,{reveal:.2f})',"
             f"drawtext=text='{ver}':x=(w-tw)/2:y=306:fontsize=40:fontcolor={colour}:enable='gte(t,{reveal:.2f})'[v{i}]")
     layout = "|".join(f"{(i % 3) * 640}_{(i // 3) * 360}" for i in range(9))

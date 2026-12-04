@@ -1,4 +1,4 @@
-# Method (draft)
+# Method
 
 ## Interface
 The model gets a system prompt and three tools copied from DrivingBench v1.2 (`drivingbench_sandbox`):
@@ -18,7 +18,7 @@ Differences from DrivingBench, on purpose:
 Context policy: the last 2 camera images are kept; older ones are replaced by a placeholder.
 If a model ends its turn without a tool call, the runner sends "Continue." (at most 3 times), like an operator would.
 
-## Control modes (decided 2026-12-01 after the pilot)
+## Control modes
 - **assist** (all road scenarios S1, S2, S3, S5): the car keeps its lane by itself (pure-pursuit lane following).
   The model decides: speed, stopping, lane changes and which way to go at the next junction:
   `set_motion(maneuver, speed_mps, duration_s, reason)` with maneuver in follow_lane, turn_left, turn_right,
@@ -45,11 +45,11 @@ pedestrian collision 0.50, vehicle 0.60, static 0.65, red light 0.70; plus 0.95 
 Red lights are counted when the car crosses the stop line on red (leaves the light's trigger area forward while it is red). Runs before 2026-12-04 used a looser rule (entering the area above 2 m/s), which also flagged cars braking to a stop; `scripts/audit_red_lights.py` re-checks those runs from their traces.
 A run ends at the destination (stopped within 6 m), at the first collision, or at a time / turn / cost limit.
 
-## Limitation: we do not test low-level steering on roads (recorded 2026-12-01)
+## Limitation: we do not test low-level steering on roads
 Road scenarios S1/S2/S3/S5 use lane-keeping assist, so the leaderboard measures driving *decisions*, not whether an
 LLM can hold a lane with the steering wheel. Only S1M (manual, hard mode) touches that, on one route.
 
-Why manual steering fails on roads with today's LLMs (pilot evidence, 2026-12-01):
+Why manual steering fails on roads with today's LLMs (pilot evidence):
 - **Control rate.** Lane keeping is a closed loop that needs corrections several times per second. An LLM gives one
   command per call. Measured latency per call in the pilot: Qwen3.8-Flash 2-8 s, GLM-5.3-Flash 1-16 s,
   GPT-6 Luna 7-85 s. Even with the world paused (turn clock), each command is held open-loop for >= 1 s.
@@ -63,13 +63,13 @@ Why manual steering fails on roads with today's LLMs (pilot evidence, 2026-12-01
   would rank who crashed later, not who drives better.
 So the limitation is the interface x speed x latency combination, not proof that LLMs "can't steer" in principle.
 
-Possible follow-up (not in v1): a cheap S1M ablation that separates the causes:
+Future work (not in v1): a cheap S1M ablation that separates the causes:
 (a) control rate: turn clock at 1.0 s vs 0.25 s per decision (world paused, so latency is removed);
 (b) speed cap: 3 / 5 / 7 m/s. Output: "maximum speed at which each model can still hold a lane".
 If models still fail at 0.25 s and 3 m/s, the bottleneck is spatial reasoning, not latency.
 
-## Honesty rules for the write-up
-- "N seeds" is the claim, not significance.
-- Costs are GMI list prices from /v1/models (date stated); account discounts ignored.
-- Road scenarios use lane-keeping assist: say so wherever results are shown (see Limitation above).
-- The sim is not a real car. The cone-course comparison with DrivingBench uses their own simulator.
+## How to read the results
+- 3 seeds per cell is a small sample, not statistical significance.
+- Costs are GMI list prices from /v1/models; account discounts are ignored.
+- Road scenarios use lane-keeping assist (see Limitation above).
+- The simulator is not a real car.

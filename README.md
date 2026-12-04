@@ -181,7 +181,7 @@ Same model, two inputs: Qwen3.8-Flash scores **97 (3/3)** on the pedestrian test
 and **23 (0/3)** with the camera. The text version is told exact distances, so this does not mean "text is better".
 It points at perception, not decision making, as the weak link.
 
-<!-- ## Things that went wrong (and how we fixed them)
+## Things that went wrong (and how we fixed them)
 Benchmarks are software, and software has bugs. These are the ones that would have changed results:
 - **Red lights.** Our first rule flagged a car as running a red light as soon as it *entered* the light's area above
   2 m/s. That area includes the approach, so cars braking to a stop got flagged too. We re-checked all 86 flagged
@@ -192,9 +192,9 @@ Benchmarks are software, and software has bugs. These are the ones that would ha
   and ran them again.
 - **API errors.** When a provider call failed, the simulated world used to keep moving. Now it doesn't, and runs with
   no successful call are discarded.
-- **Mislabelled open weights.** Kimi K3 and Hunyuan 4 were first marked as closed. Both have released weights. -->
+- **Mislabelled open weights.** Kimi K3 and Hunyuan 4 were first marked as closed. Both have released weights.
 
-## Limits
+## Limits (read before quoting)
 - 3 seeds per cell (calibration models: 1). Differences of a few points are noise.
 - The main ranking uses lane-keeping assist. It measures driving *decisions*, not steering. See
   [docs/method.md](docs/method.md).
@@ -209,7 +209,7 @@ cp .env.example .env              # put GMI_API_KEY in it (never commit it)
 python -m autodrive probe         # which models can drive here; ~$0.05 total
 python -m autodrive run --sim fake --model Qwen/Qwen3.8-Flash --scenario S2   # rehearsal, no CARLA needed
 ```
-With CARLA 0.9.16 (server on Windows, client in WSL): see [docs/phase0.md](docs/phase0.md).
+With CARLA 0.9.16 (server on Windows or Linux, Python client on Linux / WSL): see [docs/setup.md](docs/setup.md).
 ```bash
 python -m autodrive run --model Qwen/Qwen3.8-Flash --scenario S2 --clock realtime
 python -m autodrive batch configs/plan_main.yaml --dry-run      # cost estimate before spending anything
@@ -220,7 +220,7 @@ python scripts/make_montage.py                                   # the 3x3 monta
 ```
 Every run saves `trace.jsonl` (every tool call, reason and observation), `outcome.json`, the model's camera video
 and a CARLA recording, so any moment can be re-rendered from any camera angle without calling the model again.
-<!-- 
+
 ## Layout
 ```
 autodrive/contract.py        the tools (DrivingBench-compatible manual mode + lane-keeping assist mode)
@@ -234,7 +234,7 @@ autodrive/batch.py           plans (configs/plan_*.yaml) within a hard budget
 autodrive/leaderboard.py     results/leaderboard.md, summary.csv
 autodrive/render/            per-run video with HUD
 scripts/                     CARLA setup, clip finder, replay renderer, montage, red-light audit
-``` -->
+```
 
 ## Credits
 Tool interface after [DrivingBench](https://github.com/aditya-ramabadran/drivingbench_harness_v1) (MIT).

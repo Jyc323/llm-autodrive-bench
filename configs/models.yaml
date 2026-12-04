@@ -1,8 +1,8 @@
 # Probe 2026-12-01 (results/probe_2026-12-01.json on the server): 17 vision, 2 text-only, 4 failed.
 #   Failed: gemma-4 (our schema: maxLength, fixed -> re-probe), Kimi-K2.5 + Nemotron (HTTP 503, GMI-side, re-probe),
 #   Step-5-Preview (invalid model name, removed). gpt-6-luna: 27 s latency, ~4.8k tokens per image.
-# Candidate models. IDs and list prices ($ per 1M tokens) come from GMI's GET /v1/models on 2026-11-19
-# (model-search-benchmark/results/models_2026-11-19.json). Re-run `python -m autodrive probe` to refresh
+# Candidate models. IDs and list prices ($ per 1M tokens) come from GMI's GET /v1/models on 2026-11-19.
+# Re-run `python -m autodrive probe` to refresh
 # what actually works: vision input and tool calling are NOT listed by the API, the probe finds out.
 #
 # open: weights status of the exact model we call, checked 2026-12-03: true (downloadable), false, or partial
@@ -36,8 +36,8 @@ models:
   - {id: Qwen/Qwen3.6-Plus,         label: Qwen3.6-Plus,       org: Alibaba,  open: false, role: main, track: vision, price: {in: 0.5,  out: 3.0}}
   - {id: Qwen/Qwen3.5-397B-A17B,    label: Qwen3.5-397B,       org: Alibaba,  open: true,  role: main, track: vision, price: {in: 0.6,  out: 3.6}}
   - {id: moonshotai/Kimi-K2.5,      label: Kimi K2.5,          org: Moonshot, open: true,  role: candidate, track: vision, price: {in: 0.6,  out: 3.0}}
-  - {id: zai-org/GLM-5.3,           label: GLM-5.3,            org: Zhipu,    open: true,  role: main, track: text,   price: {in: 1.4,  out: 4.4}}
-  - {id: zai-org/GLM-5.3-Flash,     label: GLM-5.3 Flash,      org: Zhipu,    open: true,  role: main, track: vision, price: {in: 0.15, out: 0.5}}
+  - {id: zai-org/GLM-5.3,           label: GLM-5.3,            org: Z.ai,     open: true,  role: main, track: text,   price: {in: 1.4,  out: 4.4}}
+  - {id: zai-org/GLM-5.3-Flash,     label: GLM-5.3 Flash,      org: Z.ai,     open: true,  role: main, track: vision, price: {in: 0.15, out: 0.5}}
   - {id: XiaomiMiMo/MiMo-V2.6-Pro,  label: MiMo V2.6 Pro,      org: Xiaomi,   open: true,  role: main, track: vision, price: {in: 0.43, out: 0.87}}
   - {id: google/gemma-4-26b-a4b-it, label: Gemma 4 26B,        org: Google,   open: true,  role: main,      track: vision, price: {in: 0.13, out: 0.4}}
   - {id: deepseek-ai/deepseek-v4-flash-vision-exp, label: DeepSeek V4 Flash Vision (exp), org: DeepSeek, open: true, role: main, track: vision, price: {in: 0.44, out: 1.32}}

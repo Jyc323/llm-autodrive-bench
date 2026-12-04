@@ -1,11 +1,10 @@
-"""CARLA backend. Default target: CARLA 0.9.16 (UE4, ~20 GB). Uses only the long-stable 0.9.x API,
-so CARLA 1.0 (UE5, ~130 GB) should work too for hero shots.
+"""CARLA backend for CARLA 0.9.16 (UE4, ~20 GB). Uses only the long-stable 0.9.x API.
 
 The CARLA server runs natively on Windows; this client runs in WSL2 and connects over localhost
 (WSL mirrored networking). Synchronous mode with a fixed step, so every run is reproducible for
 a given seed and a given list of model latencies.
 
-Not verified against a live CARLA server yet: see docs/phase0.md for the checks to run.
+Setup: docs/setup.md.
 """
 
 import math
