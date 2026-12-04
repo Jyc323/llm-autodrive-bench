@@ -176,12 +176,12 @@ bend" is a sharp corner at town speed. DrivingBench gets away with it by driving
 winner's cost and a ninth of GPT-6 Sol's. The most expensive model per run, Kimi K3 at $0.83, came last and finished 0
 of 3 night-rain runs.
 
-### 6. Seeing is the bottleneck (read carefully)
+### 6. Seeing is the bottleneck
 Same model, two inputs: Qwen3.8-Flash scores **97 (3/3)** on the pedestrian test with a text description of the scene
 and **23 (0/3)** with the camera. The text version is told exact distances, so this does not mean "text is better".
 It points at perception, not decision making, as the weak link.
 
-## Things that went wrong (and how we fixed them)
+<!-- ## Things that went wrong (and how we fixed them)
 Benchmarks are software, and software has bugs. These are the ones that would have changed results:
 - **Red lights.** Our first rule flagged a car as running a red light as soon as it *entered* the light's area above
   2 m/s. That area includes the approach, so cars braking to a stop got flagged too. We re-checked all 86 flagged
@@ -192,9 +192,9 @@ Benchmarks are software, and software has bugs. These are the ones that would ha
   and ran them again.
 - **API errors.** When a provider call failed, the simulated world used to keep moving. Now it doesn't, and runs with
   no successful call are discarded.
-- **Mislabelled open weights.** Kimi K3 and Hunyuan 4 were first marked as closed. Both have released weights.
+- **Mislabelled open weights.** Kimi K3 and Hunyuan 4 were first marked as closed. Both have released weights. -->
 
-## Limits (read before quoting)
+## Limits
 - 3 seeds per cell (calibration models: 1). Differences of a few points are noise.
 - The main ranking uses lane-keeping assist. It measures driving *decisions*, not steering. See
   [docs/method.md](docs/method.md).
@@ -221,7 +221,11 @@ python scripts/make_montage.py                                   # the 3x3 monta
 Every run saves `trace.jsonl` (every tool call, reason and observation), `outcome.json`, the model's camera video
 and a CARLA recording, so any moment can be re-rendered from any camera angle without calling the model again.
 
-## Layout
+**Raw data.** The outcome and full trace of all 295 runs, plus the leaderboard files and the red-light audit, are in
+[`llm-autodrive-bench-results-v1.zip`](https://github.com/Jyc323/llm-autodrive-bench/releases/latest) on the Releases
+page. Unzip it into `results/` and `python -m autodrive leaderboard` recomputes every number in this README.
+
+<!-- ## Layout
 ```
 autodrive/contract.py        the tools (DrivingBench-compatible manual mode + lane-keeping assist mode)
 autodrive/runner.py          one episode: model <-> tools <-> simulator, two clocks, trace, video
@@ -234,7 +238,7 @@ autodrive/batch.py           plans (configs/plan_*.yaml) within a hard budget
 autodrive/leaderboard.py     results/leaderboard.md, summary.csv
 autodrive/render/            per-run video with HUD
 scripts/                     CARLA setup, clip finder, replay renderer, montage, red-light audit
-```
+``` -->
 
 ## Credits
 Tool interface after [DrivingBench](https://github.com/aditya-ramabadran/drivingbench_harness_v1) (MIT).
