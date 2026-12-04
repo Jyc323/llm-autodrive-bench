@@ -63,6 +63,7 @@ Each run writes `results/runs/<id>/`: `outcome.json`, `trace.jsonl` (every tool 
 | `scripts/replay_render.py` | re-render any moment from the CARLA recording with cinematic cameras (no API cost) |
 | `scripts/make_montage.py` | the 3x3 cross-scenario montage |
 | `scripts/audit_red_lights.py` | re-check red-light penalties of runs made before 2026-12-04 |
+| `scripts/package_results.py` | bundle every run's outcome + trace and the leaderboard files into a zip for a GitHub Release |
 | `scripts/prune_failed.py [--move]` | list (or move to results/failed/) runs that failed for API or budget reasons, so a batch redoes them |
 
 Budget: runs are logged to `results/cost_ledger.csv` and stop at a hard cap (`--budget` for `run`, `budget_usd:` in a plan file for `batch`).
