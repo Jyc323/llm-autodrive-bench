@@ -8,7 +8,7 @@ A command runs for its lifetime and then brakes; a new command replaces it at on
 Differences from DrivingBench, on purpose:
 | | DrivingBench | Here |
 |---|---|---|
-| Place | parking lot cone course (real car + their splat simulator) | CARLA town roads (UE5) |
+| Place | parking lot cone course (real car + their splat simulator) | CARLA town roads (Town10HD, CARLA 0.9.16 / UE4) |
 | Speed range | 0.5-3.5 m/s | 0.5-14 m/s on roads |
 | Steering 100% | operator's wheel-angle setting | `MAX_STEER` (0.7 of CARLA's full lock) |
 | observe | camera images + car state | same, plus `route_hint` (sat-nav style); text track: `scene` instead of images |
