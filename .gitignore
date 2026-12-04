@@ -14,3 +14,4 @@ renders/
 .DS_Store
 .pytest_cache/
 results/clips/
+results/*.zip
