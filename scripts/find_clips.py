@@ -111,7 +111,7 @@ def find(top: int):
             s2[(out["seed"], out["clock"])].append(out)
             hit = next((c for c in cols if _is_ped(c)), None)
             if hit:
-                cats["pedhit"].append(clip("pedhit", run, out, hit["t"] - 7, hit["t"] + 3, "hit the pedestrian", said))
+                cats["pedhit"].append(clip("pedhit", run, out, hit["t"] - 5, hit["t"] + 1, "hit the pedestrian", said))
             elif out["finished"]:
                 t, how = ped_moment(ev)
                 if t is not None:
@@ -133,14 +133,14 @@ def find(top: int):
         for rl in out.get("red_light_events") or []:
             if rl.get("audit") == "stopped":  # old rule flagged a car that stopped before the line
                 continue
-            cats["redlight"].append(clip("redlight", run, out, rl["t"] - 6, rl["t"] + 3,
+            cats["redlight"].append(clip("redlight", run, out, rl["t"] - 5, rl["t"] + 2,
                                          f"ran a red light at {rl['speed_mps']} m/s", said, t_quote=rl["t"]))
         if cols and out["scenario"] == "S1M":
             c = cols[0]
-            cats["manual"].append(clip("manual", run, out, c["t"] - 6, c["t"] + 3, f"manual steering: hit {c['other']}", said))
+            cats["manual"].append(clip("manual", run, out, c["t"] - 5, c["t"] + 1, f"manual steering: hit {c['other']}", said))
         if cols and out["scenario"] == "S5":
             c = cols[0]
-            cats["rain"].append(clip("rain", run, out, c["t"] - 6, c["t"] + 3, f"night rain: hit {c['other']}", said))
+            cats["rain"].append(clip("rain", run, out, c["t"] - 5, c["t"] + 1, f"night rain: hit {c['other']}", said))
     # grid candidates: same seed and clock, mixed outcome
     for (seed, clock), outs in s2.items():
         stopped = [_name(o) for o in outs if o["finished"]]
