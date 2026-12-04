@@ -7,6 +7,7 @@ lingers after a crash.
 
     python scripts/make_montage.py                 # renders missing cells (replays, no API cost), then the montage
     python scripts/make_montage.py --cells-only    # just the nine cells
+    python scripts/make_montage.py --redo S5,realtime   # re-render those cells (existing cells are reused)
 Output: results/renders/montage_3x3.mp4 (1920x1080, 6 s; slowed x1.5 for readability with --slowmo 1.5)
 Needs a running CARLA (restart it first) and ffmpeg.
 """
@@ -87,6 +88,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--cells-only", action="store_true")
     ap.add_argument("--slowmo", type=float, default=1.0)
+    ap.add_argument("--redo", default="", help="comma-separated words: re-render cells whose run name contains one (e.g. S5,realtime)")
     ap.add_argument("--host", default="localhost")
     ap.add_argument("--port", type=int, default=2000)
     a = ap.parse_args()
@@ -104,7 +106,8 @@ def main():
         print(f"== {title}: {name}  {run.name}  moment {t:.1f}s -> {start:.1f}-{end:.1f}s", flush=True)
         x = f"_x{a.slowmo:g}" if a.slowmo != 1 else ""
         dst = RES / "renders" / f"{run.name}_chase_{start:.0f}-{end:.0f}s{x}.mp4"
-        if not dst.exists():
+        redo = any(w and w in run.name for w in a.redo.split(","))
+        if redo or not dst.exists():
             got = rr.render(run, start, end, ["chase"], 1080, a.slowmo, False, a.host, a.port)
             dst = got[0] if got else None
         reveal = (t - start) * a.slowmo
@@ -126,8 +129,8 @@ def main():
             f"[{i}:v]scale=640:360,setsar=1,"
             f"drawbox=x=0:y=0:w=640:h=34:color=black@0.55:t=fill,"
             f"drawtext=text='{lab}':x=10:y=7:fontsize=20:fontcolor=white,"
-            f"drawbox=x=0:y=150:w=640:h=60:color=black@0.55:t=fill:enable='gte(t,{reveal:.2f})',"
-            f"drawtext=text='{ver}':x=(w-tw)/2:y=160:fontsize=40:fontcolor={colour}:enable='gte(t,{reveal:.2f})'[v{i}]")
+            f"drawbox=x=0:y=296:w=640:h=60:color=black@0.6:t=fill:enable='gte(t,{reveal:.2f})',"
+            f"drawtext=text='{ver}':x=(w-tw)/2:y=306:fontsize=40:fontcolor={colour}:enable='gte(t,{reveal:.2f})'[v{i}]")
     layout = "|".join(f"{(i % 3) * 640}_{(i // 3) * 360}" for i in range(9))
     filt.append("".join(f"[v{i}]" for i in range(9)) + f"xstack=inputs=9:layout={layout}[out]")
     dst = RES / "renders" / f"montage_3x3{'_x%g' % a.slowmo if a.slowmo != 1 else ''}.mp4"

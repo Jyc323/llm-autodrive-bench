@@ -81,6 +81,30 @@ def crosswalk_camera(carla, hero_tf, walker_loc, ahead=9.0, across=7.0, height=1
                           hero_tf.location.z + height)
 
 
+def scenario_weather(carla, scenario: str):
+    """The recorder does not store weather: set the scenario's own (S5 = night + heavy rain) before replaying."""
+    import random
+
+    from autodrive.scenarios.carla_scenarios import SCENARIOS
+
+    cls = SCENARIOS.get((scenario or "").rstrip("M"))
+    try:
+        return cls(random.Random(0)).weather(carla) if cls else None
+    except Exception:
+        return None
+
+
+def clear_world(carla, client, world):
+    """Destroy every vehicle, walker, sensor and controller. reload_world() does not always remove actors an
+    earlier replay spawned, and a leftover car with role_name=hero gets picked as the ego (seen 2026-12-03)."""
+    kinds = ("vehicle.", "walker.", "sensor.", "controller.")
+    ids = [a.id for a in world.get_actors() if a.type_id.startswith(kinds)]
+    if ids:
+        client.apply_batch_sync([carla.command.DestroyActor(i) for i in ids], False)
+    world.tick()
+    return len(ids)
+
+
 def expected_motion(run_dir: Path, start: float, end: float) -> float:
     """How far the ego car moved along its route between start and end in the recorded run (metres, ~1 per
     route index), from the trace. Used to catch replays that silently stall."""
@@ -160,6 +184,7 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
     (RES / "renders").mkdir(parents=True, exist_ok=True)
     pre = min(PREROLL_S, start)
     expected = expected_motion(run_dir, start, end)
+    weather = scenario_weather(carla, out.get("scenario", ""))
     written = []
     for preset in presets:
         for attempt in range(3):
@@ -169,6 +194,11 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
             settings = world.get_settings()
             settings.synchronous_mode, settings.fixed_delta_seconds = True, DT
             world.apply_settings(settings)
+            n_left = clear_world(carla, client, world)
+            if n_left:
+                print(f"  removed {n_left} leftover actors", flush=True)
+            if weather is not None:
+                world.set_weather(weather)
             client.set_replayer_time_factor(1.0 / slowmo)
             t_from = start - pre
             try:
@@ -190,7 +220,8 @@ def render(run_dir: Path, start: float, end: float, presets, res: int, slowmo: f
                     pass
             world.tick()
             vehicles = list(world.get_actors().filter("vehicle.*"))
-            hero = next((v for v in vehicles if v.attributes.get("role_name") == "hero"), None)
+            heroes = [v for v in vehicles if v.attributes.get("role_name") == "hero"]
+            hero = max(heroes, key=lambda v: v.id) if heroes else None  # newest = spawned by this replay
             if hero is None:
                 raise SystemExit("Could not find the ego car (role_name=hero) in the replay.")
             htf = hero.get_transform()
